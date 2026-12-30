@@ -1,6 +1,7 @@
 import {
   applyPersonalReview,
   createManualExpense,
+  createTrackingExpense,
   ensureExpenseSchema,
   excludeExpense,
   listTelegramExpenses,
@@ -17,6 +18,7 @@ import { categoryNames } from "./lib/categories.mjs"
 import { extractSpentFor, spentForLabel, spentForNames } from "./lib/spent-for.mjs"
 import { computeSplit, extractSplit } from "./lib/owed.mjs"
 import { parseManualExpense } from "./lib/manual-expense.mjs"
+import { parseTrackingMessage, parseTrackingReply, trackingStatus, withStatus } from "./lib/tracking.mjs"
 import {
   acknowledgeTelegramUpdates,
   configuredTelegramChatId,
@@ -191,11 +193,55 @@ async function main() {
 
     const repliedToId = message.reply_to_message?.message_id
     if (!repliedToId) {
+      // Tracking-only entries: "want 80 🤡 shoes" (24h wishlist),
+      // "refund 42 amazon", "date 60 dinner friday" (planned ❤️ date).
+      const tracking = parseTrackingMessage(message.text)
+      if (tracking) {
+        if (cashMessageIds.has(message.message_id)) {
+          await sendTelegramConfirmation("That was already saved.", message.message_id)
+          continue
+        }
+        const isWishlist = tracking.kind === "Wishlist"
+        const isRefund = tracking.kind === "Refund"
+        const label = isWishlist ? tracking.item : isRefund ? tracking.merchant : tracking.idea
+        const page = await createTrackingExpense({
+          source: tracking.kind,
+          date: todayString(),
+          merchant: label.replace(/\b\w/g, (letter) => letter.toUpperCase()),
+          amount: tracking.amount,
+          category: tracking.kind === "DatePlan" ? "Food" : "Other",
+          spentFor: isWishlist ? tracking.spentFor : tracking.kind === "DatePlan" ? "Anvi" : null,
+          telegramUserMessageId: message.message_id,
+          notes: "status:waiting",
+        })
+        cashMessageIds.add(message.message_id)
+        pagesByMessageId.set(message.message_id, page)
+        await sleep(WRITE_DELAY_MS)
+        const confirmation = await sendTelegramConfirmation(
+          isWishlist
+            ? `⏳ Wishlist: $${tracking.amount.toFixed(2)} ${label} (${spentForLabel(tracking.spentFor)}). ` +
+              `I'll check back tomorrow before it counts. Reply bought to log it, or skip to drop it.`
+            : isRefund
+              ? `↩️ Watching for a $${tracking.amount.toFixed(2)} refund from ${label}. ` +
+                `I'll tell you when it lands and nag after 14 days. Reply got it or cancel.`
+              : `❤️ Planned date: $${tracking.amount.toFixed(2)} ${label}. ` +
+                `Reply done (or done 55 with the actual) after, or cancel.`,
+          message.message_id,
+        )
+        if (confirmation?.message_id) {
+          await updateExpense(page.id, {
+            "Telegram Message ID": { number: confirmation.message_id },
+          })
+          pagesByMessageId.set(confirmation.message_id, page)
+        }
+        processed += 1
+        continue
+      }
       // Standalone message: cash/manual expense, e.g. "12 🤡 cash coffee".
       const manual = parseManualExpense(message.text)
       if (!manual) {
         await sendTelegramConfirmation(
-          `Reply to a transaction with e.g. 12 🤡, or add cash by messaging e.g. 12 🤡 cash coffee. Tags: ${spentForNames()}.`,
+          `Reply to a transaction with e.g. 12 🤡, add cash (12 🤡 cash coffee), wishlist (want 80 🤡 shoes), refund watch (refund 42 amazon), or plan a date (date 60 dinner). Tags: ${spentForNames()}.`,
           message.message_id,
         )
         continue
@@ -227,7 +273,7 @@ async function main() {
       const confirmation = await sendTelegramConfirmation(
         `Saved cash $${manualSplit.share.toFixed(2)} for ${manual.merchant} in ${manual.category}` +
           `${manual.spentFor ? ` — ${spentForLabel(manual.spentFor)}` : ""}` +
-          `${manualSplit.owedAmount > 0 ? `. $${manualSplit.owedAmount.toFixed(2)} owed back to you.` : "."}` +
+          `${manualSplit.owedAmount > 0 ? `. $${manualSplit.owedAmount.toFixed(2)} owed back to you${manualSplit.owedBy ? ` by ${manualSplit.owedBy}` : ""}.` : "."}` +
           ` Reply to this message to correct it, or 0 to remove.`,
         message.message_id,
       )
@@ -244,6 +290,74 @@ async function main() {
     const page = pagesByMessageId.get(repliedToId)
     if (!page) {
       await sendTelegramConfirmation("I could not match that reply to a transaction. Please reply to the original transaction message.", message.message_id)
+      continue
+    }
+
+    const pageSource = pageSelect(page.properties?.Source)
+    if (["Wishlist", "Refund", "DatePlan"].includes(pageSource)) {
+      const reply = parseTrackingReply(message.text)
+      const merchant = pageText(page.properties?.Merchant) || "item"
+      const plannedAmount = pageNumber(page.properties?.["Total Amount"]) || 0
+      const notes = pageText(page.properties?.Notes)
+      if (!reply) {
+        await sendTelegramConfirmation(
+          pageSource === "Wishlist"
+            ? "Reply bought to log it as an expense, or skip to drop it."
+            : pageSource === "Refund"
+              ? "Reply got it when the refund lands, or cancel to stop watching."
+              : "Reply done (or done 55 with the actual amount), or cancel.",
+          message.message_id,
+        )
+        continue
+      }
+      if (reply.action === "bought" && pageSource === "Wishlist") {
+        await updateExpense(page.id, {
+          Excluded: { checkbox: false },
+          Source: { select: { name: "Manual" } },
+          Date: { date: { start: todayString() } },
+          Notes: { rich_text: [{ type: "text", text: { content: withStatus(notes, "bought") } }] },
+        })
+        await sendTelegramConfirmation(
+          `Logged $${plannedAmount.toFixed(2)} for ${merchant}. Enjoy — you waited on it.`,
+          message.message_id,
+        )
+      } else if (reply.action === "done" && pageSource === "DatePlan") {
+        const actual = reply.amount || plannedAmount
+        await updateExpense(page.id, {
+          "Total Amount": { number: actual },
+          Excluded: { checkbox: false },
+          Source: { select: { name: "Manual" } },
+          Date: { date: { start: todayString() } },
+          "Spent For": { select: { name: "Anvi" } },
+          Notes: { rich_text: [{ type: "text", text: { content: withStatus(notes, "done") } }] },
+        })
+        await sendTelegramConfirmation(
+          `❤️ Date logged: $${actual.toFixed(2)} for ${merchant}${reply.amount && reply.amount !== plannedAmount ? ` (planned $${plannedAmount.toFixed(2)})` : ""}.`,
+          message.message_id,
+        )
+      } else if (reply.action === "received" && pageSource === "Refund") {
+        await updateExpense(page.id, {
+          Notes: { rich_text: [{ type: "text", text: { content: withStatus(notes, "received") } }] },
+        })
+        await sendTelegramConfirmation(
+          `↩️ Refund received: $${plannedAmount.toFixed(2)} from ${merchant}. Case closed.`,
+          message.message_id,
+        )
+      } else if (["skip", "cancel"].includes(reply.action)) {
+        await updateExpense(page.id, {
+          Notes: { rich_text: [{ type: "text", text: { content: withStatus(notes, reply.action === "skip" ? "skipped" : "cancelled") } }] },
+        })
+        await sendTelegramConfirmation(
+          pageSource === "Wishlist"
+            ? `Skipped ${merchant} — $${plannedAmount.toFixed(2)} stays in your pocket.`
+            : `Stopped tracking ${merchant}.`,
+          message.message_id,
+        )
+      } else {
+        await sendTelegramConfirmation("That reply does not apply to this entry.", message.message_id)
+        continue
+      }
+      processed += 1
       continue
     }
 
@@ -375,7 +489,7 @@ async function main() {
       `Saved $${Math.abs(amount).toFixed(2)} for ${merchant}` +
         `${categoryName ? ` in ${categoryName}` : ""}` +
         `${effectiveSpentFor ? ` — ${spentForLabel(effectiveSpentFor)}` : `. Tag it by replying e.g. ${Math.abs(amount).toFixed(2)} 🤡`}` +
-        `${owed?.owedAmount > 0 ? `. $${owed.owedAmount.toFixed(2)} owed back to you — reply settled when paid.` : "."}`,
+        `${owed?.owedAmount > 0 ? `. $${owed.owedAmount.toFixed(2)} owed back to you${owed.owedBy ? ` by ${owed.owedBy}` : ""} — reply settled when paid.` : "."}`,
       message.message_id,
     )
     processed += 1

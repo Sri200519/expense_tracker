@@ -92,9 +92,9 @@ test("parses a tag-only reply and rejects two different tags", () => {
 })
 
 test("parses split and settled replies", () => {
-  assert.deepEqual(parseReviewReply("40 🤞 split").split, { type: "equal", people: 2 })
-  assert.deepEqual(parseReviewReply("40 🤞 split 4").split, { type: "equal", people: 4 })
-  assert.deepEqual(parseReviewReply("40 🤞 owes 15").split, { type: "owed", owedAmount: 15 })
+  assert.deepEqual(parseReviewReply("40 🤞 split").split, { type: "equal", people: 2, owedBy: null })
+  assert.deepEqual(parseReviewReply("40 🤞 split 4").split, { type: "equal", people: 4, owedBy: null })
+  assert.deepEqual(parseReviewReply("40 🤞 owes 15").split, { type: "owed", owedAmount: 15, owedBy: null })
   assert.equal(parseReviewReply("all 🤞 split").useFullAmount, true)
   assert.equal(parseReviewReply("settled").settled, true)
   assert.equal(parseReviewReply("paid").settled, true)

@@ -1,4 +1,4 @@
-import { computeMonthlyRecap, formatMonthlyRecap } from "./lib/budgets.mjs"
+import { computeAnviSummary, computeMonthlyRecap, formatAnviSummary, formatMonthlyRecap } from "./lib/budgets.mjs"
 import { ensureExpenseSchema, listBudgetExpenses } from "./lib/notion.mjs"
 import { sendTelegramMessage } from "./lib/telegram.mjs"
 
@@ -17,8 +17,11 @@ function todayString() {
 async function main() {
   await ensureExpenseSchema()
   const expenses = await listBudgetExpenses()
-  const recap = computeMonthlyRecap(expenses, todayString())
-  const message = formatMonthlyRecap(recap)
+  const today = todayString()
+  const recap = computeMonthlyRecap(expenses, today)
+  // Anvi summary for the recap month (compute as of its last day).
+  const recapLastDay = `${recap.month}-28`
+  const message = `${formatMonthlyRecap(recap)}\n\n${formatAnviSummary(computeAnviSummary(expenses, recapLastDay))}`
   if (process.argv.includes("--dry-run")) {
     console.log(message)
     return

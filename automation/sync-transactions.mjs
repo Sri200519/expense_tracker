@@ -6,6 +6,7 @@ import {
   ensureExpenseSchema,
   listPlaidExpenses,
   listTelegramExpenses,
+  listTrackingExpenses,
   markAutoSaved,
   markNotification,
   markNotificationMissing,
@@ -20,6 +21,7 @@ import {
 } from "./lib/notion.mjs"
 import { buildLearnedRules, learnedRuleFor } from "./lib/learned-rules.mjs"
 import { matchOwedSettlement } from "./lib/owed.mjs"
+import { matchRefund, withStatus } from "./lib/tracking.mjs"
 import { spentForLabel } from "./lib/spent-for.mjs"
 import { fetchTransactions } from "./lib/plaid.mjs"
 import { sendAutoSavedConfirmation, sendTelegramMessage, sendTransactionReview } from "./lib/telegram.mjs"
@@ -342,6 +344,50 @@ async function main() {
         await sendTelegramMessage(
           `🤞 Settled: $${match.owedAmount.toFixed(2)} owed on ${match.merchant} was paid back via Venmo.`,
         ).catch((error) => console.warn(`Settlement notice failed: ${error.message}`))
+      }
+    }
+  }
+
+  // Incoming card credits settle expected refunds ("refund 42 amazon").
+  const incomingCredits = itemResults
+    .filter(({ item }) => item.label !== "Venmo")
+    .flatMap(({ transactions }) => transactions)
+    .filter(
+      (transaction) =>
+        Number(transaction.amount) < 0 &&
+        !transaction.pending &&
+        transaction.date >= importStartDate,
+    )
+  if (incomingCredits.length) {
+    const waitingRefunds = (await listTrackingExpenses()).filter(
+      (entry) => entry.source === "Refund",
+    )
+    for (const credit of incomingCredits) {
+      const match = matchRefund(waitingRefunds, {
+        amount: Math.abs(Number(credit.amount)),
+        merchant: credit.merchant_name || credit.name || "",
+        date: credit.date,
+      })
+      if (!match) continue
+      await updateExpense(match.id, {
+        Notes: {
+          rich_text: [
+            {
+              type: "text",
+              text: {
+                content: `${withStatus(match.notes, "received")} | Refund landed ${credit.date} via ${credit.merchant_name || credit.name || "card credit"}.`,
+              },
+            },
+          ],
+        },
+      })
+      waitingRefunds.splice(waitingRefunds.indexOf(match), 1)
+      summary.refundsReceived = (summary.refundsReceived || 0) + 1
+      await sleep(WRITE_DELAY_MS)
+      if (telegramConfig({ optional: true })) {
+        await sendTelegramMessage(
+          `↩️ Refund landed: $${match.amount.toFixed(2)} from ${match.merchant} is back on your card.`,
+        ).catch((error) => console.warn(`Refund notice failed: ${error.message}`))
       }
     }
   }

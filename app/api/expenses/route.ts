@@ -77,6 +77,8 @@ export async function GET() {
       const pending = Boolean(properties["Pending"]?.checkbox)
       const owedAmount = properties["Owed Amount"]?.number || 0
       const owedStatus = properties["Owed Status"]?.select?.name || null
+      const owedBy =
+        properties["Owed By"]?.rich_text?.map((part: any) => part.plain_text || "").join("") || null
 
       return {
         id: page.id,
@@ -89,12 +91,60 @@ export async function GET() {
         pending,
         owedAmount,
         owedStatus,
+        owedBy,
       }
     })
+
+    // Tracking-only entries (wishlist / expected refunds / planned dates).
+    // Best-effort: if the Source options do not exist yet, return none.
+    let tracking: any[] = []
+    try {
+      const trackingResponse = await fetch(
+        `https://api.notion.com/v1/databases/${process.env.NOTION_DATABASE_ID}/query`,
+        {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${process.env.NOTION_API_KEY}`,
+            "Notion-Version": "2022-06-28",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sorts: [{ property: "Date", direction: "descending" }],
+            filter: {
+              or: ["Wishlist", "Refund", "DatePlan"].map((name) => ({
+                property: "Source",
+                select: { equals: name },
+              })),
+            },
+            page_size: 100,
+          }),
+        },
+      )
+      const trackingData = await trackingResponse.json()
+      if (trackingResponse.ok) {
+        tracking = (trackingData.results || []).map((page: any) => {
+          const properties = page.properties
+          const notes =
+            properties["Notes"]?.rich_text?.map((part: any) => part.plain_text || "").join("") || ""
+          return {
+            id: page.id,
+            source: properties["Source"]?.select?.name || "",
+            date: properties["Date"]?.date?.start || null,
+            merchant: properties["Merchant"]?.title?.[0]?.plain_text || "Unknown",
+            amount: properties["Total Amount"]?.number || 0,
+            spentFor: properties["Spent For"]?.select?.name || null,
+            status: (notes.match(/status:([a-z]+)/i)?.[1] || "waiting").toLowerCase(),
+          }
+        })
+      }
+    } catch {
+      tracking = []
+    }
 
     return NextResponse.json({
       success: true,
       expenses,
+      tracking,
     }, {
       headers: {
         "Cache-Control": "no-store, max-age=0"

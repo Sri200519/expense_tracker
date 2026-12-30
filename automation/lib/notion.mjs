@@ -44,7 +44,7 @@ export async function ensureExpenseSchema() {
   if (!existing["Plaid Item"]) additions["Plaid Item"] = { rich_text: {} }
   if (!existing.Source) {
     additions.Source = {
-      select: { options: [{ name: "Plaid", color: "blue" }, { name: "Manual", color: "gray" }] },
+      select: { options: [{ name: "Plaid", color: "blue" }, { name: "Manual", color: "gray" }, { name: "Wishlist", color: "purple" }, { name: "Refund", color: "green" }, { name: "DatePlan", color: "pink" }] },
     }
   }
   if (!existing.Pending) additions.Pending = { checkbox: {} }
@@ -61,6 +61,21 @@ export async function ensureExpenseSchema() {
       },
     }
   }
+  const sourceOptions = existing.Source?.select?.options || []
+  const missingSources = ["Wishlist", "Refund", "DatePlan"].filter(
+    (name) => !sourceOptions.some((option) => option.name === name),
+  )
+  if (existing.Source && missingSources.length > 0) {
+    additions.Source = {
+      select: {
+        options: [
+          ...sourceOptions.map(({ name, color }) => ({ name, color })),
+          ...missingSources.map((name) => ({ name, color: "default" })),
+        ],
+      },
+    }
+  }
+  if (!existing["Owed By"]) additions["Owed By"] = { rich_text: {} }
   if (!existing["Telegram Message ID"]) additions["Telegram Message ID"] = { number: {} }
   if (!existing["Telegram User Message ID"]) additions["Telegram User Message ID"] = { number: {} }
   if (!existing["Owed Amount"]) additions["Owed Amount"] = { number: { format: "dollar" } }
@@ -218,6 +233,7 @@ export async function listBudgetExpenses() {
     merchant: pageText(page.properties?.Merchant),
     owedAmount: pageNumber(page.properties?.["Owed Amount"]) || 0,
     owedStatus: pageSelect(page.properties?.["Owed Status"]) || null,
+    owedBy: pageText(page.properties?.["Owed By"]) || null,
   }))
 }
 
@@ -346,6 +362,7 @@ export async function applyPersonalReview(pageId, amount, category, existingNote
     properties["Owed Amount"] = { number: owed.owedAmount }
     properties["Owed Status"] =
       owed.owedAmount > 0 ? { select: { name: "Outstanding" } } : { select: null }
+    properties["Owed By"] = richText(owed.owedAmount > 0 ? owed.owedBy || "" : "")
   }
   return updateExpense(pageId, properties)
 }
@@ -395,6 +412,7 @@ export async function createManualExpense({
   if (owed?.owedAmount > 0) {
     properties["Owed Amount"] = { number: owed.owedAmount }
     properties["Owed Status"] = { select: { name: "Outstanding" } }
+    if (owed.owedBy) properties["Owed By"] = richText(owed.owedBy)
   }
   return createExpense(properties)
 }
@@ -405,4 +423,57 @@ export async function settleOwed(pageId, existingNotes, settlementLine) {
     "Owed Status": { select: { name: "Settled" } },
     Notes: richText(notes),
   })
+}
+
+// Tracking-only pages (wishlist / expected refunds / planned dates). They are
+// Excluded so they never count toward budgets until converted by a reply.
+export async function listTrackingExpenses() {
+  const { databaseId } = notionConfig()
+  const pages = []
+  let cursor
+  do {
+    const body = {
+      page_size: 100,
+      filter: {
+        or: ["Wishlist", "Refund", "DatePlan"].map((name) => ({
+          property: "Source",
+          select: { equals: name },
+        })),
+      },
+    }
+    if (cursor) body.start_cursor = cursor
+    const data = await notionRequest(`/databases/${databaseId}/query`, { method: "POST", body })
+    pages.push(...data.results)
+    cursor = data.has_more ? data.next_cursor : undefined
+  } while (cursor)
+  return pages.map((page) => ({
+    id: page.id,
+    source: pageSelect(page.properties?.Source),
+    amount: pageNumber(page.properties?.["Total Amount"]) || 0,
+    date: page.properties?.Date?.date?.start || "",
+    merchant: pageText(page.properties?.Merchant),
+    category: pageSelect(page.properties?.Category) || "Other",
+    spentFor: pageSelect(page.properties?.["Spent For"]) || null,
+    notes: pageText(page.properties?.Notes),
+    telegramMessageId: pageNumber(page.properties?.["Telegram Message ID"]),
+    telegramUserMessageId: pageNumber(page.properties?.["Telegram User Message ID"]),
+  }))
+}
+
+export async function createTrackingExpense({ source, date, merchant, amount, category, spentFor, telegramUserMessageId, notes }) {
+  const properties = {
+    Date: { date: { start: date } },
+    Merchant: title(merchant),
+    "Total Amount": { number: amount },
+    Category: { select: { name: category || "Other" } },
+    "Payment Method": { select: { name: "Cash" } },
+    Source: { select: { name: source } },
+    Pending: { checkbox: false },
+    Excluded: { checkbox: true },
+    "Review Status": { select: { name: "Reviewed" } },
+    "Telegram User Message ID": { number: telegramUserMessageId },
+    Notes: richText(notes || "status:waiting"),
+  }
+  if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
+  return createExpense(properties)
 }

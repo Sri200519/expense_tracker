@@ -1,6 +1,14 @@
-import { computeBudgetSummary, formatBudgetReminder } from "./lib/budgets.mjs"
-import { ensureExpenseSchema, listBudgetExpenses } from "./lib/notion.mjs"
+import {
+  computeAnviSummary,
+  computeBudgetSummary,
+  computeWeeklyDigest,
+  formatAnviSummary,
+  formatBudgetReminder,
+  formatWeeklyDigest,
+} from "./lib/budgets.mjs"
+import { ensureExpenseSchema, listBudgetExpenses, listTrackingExpenses } from "./lib/notion.mjs"
 import { sendTelegramMessage } from "./lib/telegram.mjs"
+import { daysBetween, trackingStatus } from "./lib/tracking.mjs"
 
 function todayString() {
   const timeZone = process.env.EXPENSE_TIME_ZONE || "America/New_York"
@@ -14,12 +22,74 @@ function todayString() {
   return `${values.year}-${values.month}-${values.day}`
 }
 
+const money = (value) => `$${Number(value).toFixed(2)}`
+
+function trackingSections(tracking, today, summary) {
+  const waiting = tracking.filter((entry) => trackingStatus(entry.notes) === "waiting")
+  const lines = []
+
+  // Wishlist: check back the next day (24h wait) before it can be bought.
+  const wishlistDue = waiting.filter(
+    (entry) => entry.source === "Wishlist" && daysBetween(entry.date, today) >= 1,
+  )
+  if (wishlistDue.length) {
+    lines.push("", "⏳ Wishlist check — still want these? Reply bought or skip on the original message:")
+    for (const entry of wishlistDue) {
+      const fits =
+        entry.spentFor === "Me"
+          ? entry.amount <= summary.me.remaining
+            ? ` (fits your ${money(summary.me.remaining)} 🤡 left)`
+            : ` (over your ${money(summary.me.remaining)} 🤡 left)`
+          : ""
+      lines.push(`• ${money(entry.amount)} ${entry.merchant}${fits}`)
+    }
+  }
+
+  // Refunds: nag once they have been missing 14+ days.
+  const staleRefunds = waiting.filter(
+    (entry) => entry.source === "Refund" && daysBetween(entry.date, today) >= 14,
+  )
+  if (staleRefunds.length) {
+    lines.push("", "↩️ Refunds still missing (14+ days):")
+    for (const entry of staleRefunds) {
+      lines.push(
+        `• ${money(entry.amount)} from ${entry.merchant} — expected since ${entry.date}. Reply got it or cancel on the original message.`,
+      )
+    }
+  }
+
+  // Planned dates: show what is coming up against ❤️ actuals.
+  const plannedDates = waiting.filter((entry) => entry.source === "DatePlan")
+  if (plannedDates.length) {
+    const plannedTotal = plannedDates.reduce((sum, entry) => sum + entry.amount, 0)
+    lines.push("", `❤️ Planned dates: ${money(plannedTotal)} across ${plannedDates.length}:`)
+    for (const entry of plannedDates) {
+      lines.push(`• ${money(entry.amount)} ${entry.merchant} (planned ${entry.date})`)
+    }
+  }
+
+  return lines
+}
+
 async function main() {
   await ensureExpenseSchema()
+  const today = todayString()
   const expenses = await listBudgetExpenses()
-  const summary = computeBudgetSummary(expenses, todayString())
-  const message = formatBudgetReminder(summary)
+  const tracking = await listTrackingExpenses()
+  const summary = computeBudgetSummary(expenses, today)
+  const sections = [formatBudgetReminder(summary)]
 
+  const trackingLines = trackingSections(tracking, today, summary)
+  if (trackingLines.length) sections.push(trackingLines.join("\n").trim())
+
+  // Sunday: weekly digest + forecast, and the ❤️ Anvi summary.
+  const isSunday = new Date(`${today}T12:00:00Z`).getUTCDay() === 0
+  if (isSunday) {
+    sections.push(formatWeeklyDigest(computeWeeklyDigest(expenses, today)))
+    sections.push(formatAnviSummary(computeAnviSummary(expenses, today)))
+  }
+
+  const message = sections.join("\n\n")
   if (process.argv.includes("--dry-run")) {
     console.log(message)
     return
@@ -27,7 +97,8 @@ async function main() {
   await sendTelegramMessage(message)
   console.log(
     `Budget reminder sent: Me $${summary.me.spent} of $${summary.me.limit}, ` +
-      `$${summary.me.remaining} left, ${summary.untagged.count} untagged`,
+      `$${summary.me.remaining} left, ${summary.untagged.count} untagged` +
+      `${isSunday ? ", with Sunday digest" : ""}`,
   )
 }
 

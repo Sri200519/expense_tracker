@@ -19,7 +19,7 @@ import {
   Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { computeBudgetSummary, computeMonthlyRecap, spentForLabel } from "@/lib/budgets"
+import { computeAnviSummary, computeBudgetSummary, computeMonthlyRecap, spentForLabel } from "@/lib/budgets"
 
 interface Expense {
   id: string
@@ -32,6 +32,17 @@ interface Expense {
   pending?: boolean
   owedAmount?: number
   owedStatus?: string | null
+  owedBy?: string | null
+}
+
+export interface TrackingEntry {
+  id: string
+  source: string
+  date: string | null
+  merchant: string
+  amount: number
+  spentFor?: string | null
+  status: string
 }
 
 const categoryConfig: Record<string, { icon: typeof Utensils; color: string; barColor: string }> = {
@@ -59,6 +70,7 @@ const paymentIcons: Record<string, typeof CreditCard> = {
 
 interface SpendingDashboardProps {
   expenses: Expense[]
+  tracking?: TrackingEntry[]
 }
 
 const currency = new Intl.NumberFormat("en-US", {
@@ -66,7 +78,7 @@ const currency = new Intl.NumberFormat("en-US", {
   currency: "USD",
 })
 
-export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
+export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboardProps) {
   const [visibleTransactionCount, setVisibleTransactionCount] = useState(20)
   const now = new Date()
   const validExpenses = expenses.filter((expense) => Number.isFinite(expense.amount) && expense.amount > 0)
@@ -122,6 +134,32 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
   const recentTransactions = validExpenses.slice(0, visibleTransactionCount)
   const budget = computeBudgetSummary(validExpenses, now)
   const recap = computeMonthlyRecap(validExpenses, now)
+  const anvi = computeAnviSummary(validExpenses, now)
+  const waitingTracking = tracking.filter((entry) => entry.status === "waiting")
+  const plannedDates = waitingTracking.filter((entry) => entry.source === "DatePlan")
+  const plannedDatesTotal = plannedDates.reduce((sum, entry) => sum + entry.amount, 0)
+  const wishlist = waitingTracking.filter((entry) => entry.source === "Wishlist")
+  const refunds = waitingTracking.filter((entry) => entry.source === "Refund")
+  const [copiedAnvi, setCopiedAnvi] = useState(false)
+  const shareAnvi = async () => {
+    const text =
+      `❤️ Anvi this month: ${currency.format(anvi.total)} across ${anvi.count} charges` +
+      (anvi.count ? ` (avg ${currency.format(anvi.average)})` : "") +
+      (anvi.previousTotal > 0 ? `. Last month: ${currency.format(anvi.previousTotal)}.` : "") +
+      (anvi.topMerchants.length
+        ? ` Top spots: ${anvi.topMerchants.map((entry) => `${entry.merchant} ${currency.format(entry.total)}`).join(", ")}.`
+        : "")
+    try {
+      if (navigator.share) await navigator.share({ text })
+      else {
+        await navigator.clipboard.writeText(text)
+        setCopiedAnvi(true)
+        setTimeout(() => setCopiedAnvi(false), 2000)
+      }
+    } catch {
+      // Share sheet dismissed; nothing to do.
+    }
+  }
 
   const formatDate = (date: Date) => {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -218,6 +256,10 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
           )}
         </div>
 
+        <p className="text-xs text-muted-foreground mt-3">
+          Month-end forecast at this pace: {currency.format(budget.forecastTotal)}
+        </p>
+
         {budget.byCategory.some((entry) => entry.recommended !== null) && (
           <div className="mt-5">
             <h3 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
@@ -255,8 +297,8 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
                       />
                     </div>
                     <p className="text-[10px] text-muted-foreground mt-1">
-                      avg {currency.format(entry.monthlyAverage ?? 0)}/mo over last{" "}
-                      {entry.monthsConsidered} complete month{entry.monthsConsidered === 1 ? "" : "s"}, target 10% lower
+                      avg {currency.format(entry.monthlyAverage ?? 0)}/mo, target 10% lower · forecast{" "}
+                      {currency.format(entry.forecast)}
                     </p>
                   </div>
                 ))}
@@ -290,6 +332,15 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
               {currency.format(budget.owed.total)}
             </span>
           </div>
+          {budget.owedByPerson.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-3">
+              {budget.owedByPerson.map((person) => (
+                <span key={person.name} className="rounded-full bg-secondary px-3 py-1 text-xs text-foreground">
+                  {person.name}: {currency.format(person.total)}
+                </span>
+              ))}
+            </div>
+          )}
           <div className="space-y-2">
             {validExpenses
               .filter((expense) => expense.owedStatus === "Outstanding" && (expense.owedAmount || 0) > 0)
@@ -297,6 +348,7 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
                 <div key={expense.id} className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground truncate">
                     {expense.merchant} · {formatDate(expense.date)}
+                    {expense.owedBy ? ` · ${expense.owedBy}` : ""}
                   </span>
                   <span className="font-medium text-orange-400 shrink-0 ml-2">
                     {currency.format(expense.owedAmount || 0)}
@@ -306,6 +358,100 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
           </div>
           <p className="text-[10px] text-muted-foreground mt-3">
             Settles automatically when a matching Venmo payment lands, or reply "settled" to the charge in Telegram.
+          </p>
+        </div>
+      )}
+
+      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xs uppercase tracking-wide text-muted-foreground">❤️ Anvi</h2>
+          <button
+            onClick={shareAnvi}
+            className="min-h-[36px] rounded-full bg-secondary px-3 text-xs font-medium text-foreground active:scale-95 transition-transform"
+          >
+            {copiedAnvi ? "Copied" : "Share summary"}
+          </button>
+        </div>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">This month</span>
+            <span className="font-medium text-foreground">
+              {currency.format(anvi.total)}
+              <span className="text-xs text-muted-foreground"> · {anvi.count} charges</span>
+            </span>
+          </div>
+          {anvi.count > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Average</span>
+              <span className="font-medium text-foreground">{currency.format(anvi.average)}</span>
+            </div>
+          )}
+          {anvi.previousTotal > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Last month</span>
+              <span className="font-medium text-foreground">
+                {currency.format(anvi.previousTotal)}
+                <span className="text-xs text-muted-foreground"> · {anvi.previousCount}</span>
+              </span>
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Forecast</span>
+            <span className="font-medium text-foreground">{currency.format(anvi.forecast)}</span>
+          </div>
+          {plannedDates.length > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Planned dates</span>
+              <span className="font-medium text-foreground">
+                {currency.format(plannedDatesTotal)}
+                <span className="text-xs text-muted-foreground"> · {plannedDates.length}</span>
+              </span>
+            </div>
+          )}
+          {plannedDates.length > 0 && (
+            <p className="text-xs text-muted-foreground pt-1">
+              Projected with plans: {currency.format(anvi.total + plannedDatesTotal)}
+              {anvi.previousTotal > 0 && anvi.total + plannedDatesTotal > anvi.previousTotal
+                ? " — trending above last month; a cheaper swap on one plan keeps it in line."
+                : "."}
+            </p>
+          )}
+          {anvi.topMerchants.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Top spots: {anvi.topMerchants.map((entry) => `${entry.merchant} ${currency.format(entry.total)}`).join(" · ")}
+            </p>
+          )}
+          {plannedDates.map((entry) => (
+            <div key={entry.id} className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground truncate">📅 {entry.merchant}</span>
+              <span className="font-medium text-foreground shrink-0 ml-2">{currency.format(entry.amount)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {(wishlist.length > 0 || refunds.length > 0) && (
+        <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+          <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">Watching</h2>
+          <div className="space-y-2 text-sm">
+            {wishlist.map((entry) => (
+              <div key={entry.id} className="flex items-center justify-between">
+                <span className="text-muted-foreground truncate">
+                  ⏳ {entry.merchant}
+                  {entry.spentFor ? ` · ${spentForLabel(entry.spentFor)}` : ""}
+                </span>
+                <span className="font-medium text-foreground shrink-0 ml-2">{currency.format(entry.amount)}</span>
+              </div>
+            ))}
+            {refunds.map((entry) => (
+              <div key={entry.id} className="flex items-center justify-between">
+                <span className="text-muted-foreground truncate">↩️ Refund from {entry.merchant}</span>
+                <span className="font-medium text-emerald-500 shrink-0 ml-2">{currency.format(entry.amount)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-3">
+            Manage these in Telegram: reply bought/skip, got it/cancel on the original message.
           </p>
         </div>
       )}

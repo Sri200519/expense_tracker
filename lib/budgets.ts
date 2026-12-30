@@ -23,6 +23,7 @@ export interface BudgetExpense {
   pending?: boolean
   owedAmount?: number
   owedStatus?: string | null
+  owedBy?: string | null
   merchant?: string
 }
 
@@ -44,6 +45,7 @@ function shiftMonth(key: string, delta: number): string {
 export interface CategoryBudget {
   category: string
   spent: number
+  forecast: number
   recommended: number | null
   monthlyAverage: number | null
   monthsConsidered: number
@@ -74,6 +76,8 @@ export interface BudgetSummary {
   }>
   untagged: { spent: number; count: number }
   owed: { total: number; count: number }
+  owedByPerson: Array<{ name: string; total: number; count: number }>
+  forecastTotal: number
   byCategory: CategoryBudget[]
 }
 
@@ -153,6 +157,7 @@ export function computeBudgetSummary(expenses: BudgetExpense[], now = new Date()
       return {
         category,
         spent,
+        forecast: round2((spent / dayOfMonth) * daysInMonth),
         recommended: recommendation?.recommended ?? null,
         monthlyAverage: recommendation?.monthlyAverage ?? null,
         monthsConsidered: recommendation?.monthsConsidered ?? 0,
@@ -191,6 +196,21 @@ export function computeBudgetSummary(expenses: BudgetExpense[], now = new Date()
         count: outstanding.length,
       }
     })(),
+    owedByPerson: (() => {
+      const byName = new Map<string, { name: string; total: number; count: number }>()
+      for (const expense of valid) {
+        if (expense.owedStatus !== "Outstanding" || !((expense.owedAmount || 0) > 0)) continue
+        const name = expense.owedBy || "Friends"
+        const entry = byName.get(name) || { name, total: 0, count: 0 }
+        entry.total = round2(entry.total + (expense.owedAmount || 0))
+        entry.count += 1
+        byName.set(name, entry)
+      }
+      return [...byName.values()].sort((a, b) => b.total - a.total)
+    })(),
+    forecastTotal: round2(
+      (monthExpenses.reduce((sum, expense) => sum + expense.amount, 0) / dayOfMonth) * daysInMonth,
+    ),
     byCategory,
   }
 }
@@ -221,5 +241,44 @@ export function computeMonthlyRecap(expenses: BudgetExpense[], now = new Date())
     meRemaining: summary.me.remaining,
     netVsTargets,
     sweepSuggestion: Math.max(Math.floor(netVsTargets), 0),
+  }
+}
+
+export interface AnviSummary {
+  total: number
+  count: number
+  average: number
+  previousTotal: number
+  previousCount: number
+  forecast: number
+  topMerchants: Array<{ merchant: string; total: number }>
+  byCategory: Array<{ category: string; total: number }>
+}
+
+export function computeAnviSummary(expenses: BudgetExpense[], now = new Date()): AnviSummary {
+  const anvi = expenses.filter(
+    (expense) => expense.spentFor === "Anvi" && expense.amount > 0 && !expense.pending,
+  )
+  const currentMonth = monthKeyOf(now)
+  const previousMonth = shiftMonth(currentMonth, -1)
+  const current = anvi.filter((expense) => monthKeyOf(expense.date) === currentMonth)
+  const previous = anvi.filter((expense) => monthKeyOf(expense.date) === previousMonth)
+  const total = round2(current.reduce((sum, expense) => sum + expense.amount, 0))
+  const merchants = new Map<string, number>()
+  const categories = new Map<string, number>()
+  for (const expense of current) {
+    merchants.set(expense.merchant || "Unknown", round2((merchants.get(expense.merchant || "Unknown") || 0) + expense.amount))
+    categories.set(expense.category || "Other", round2((categories.get(expense.category || "Other") || 0) + expense.amount))
+  }
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  return {
+    total,
+    count: current.length,
+    average: current.length ? round2(total / current.length) : 0,
+    previousTotal: round2(previous.reduce((sum, expense) => sum + expense.amount, 0)),
+    previousCount: previous.length,
+    forecast: round2((total / now.getDate()) * daysInMonth),
+    topMerchants: [...merchants.entries()].map(([merchant, total]) => ({ merchant, total })).sort((a, b) => b.total - a.total).slice(0, 3),
+    byCategory: [...categories.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total),
   }
 }

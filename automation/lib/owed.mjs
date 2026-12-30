@@ -1,28 +1,45 @@
-// Who-owes-you ledger.
+// Who-owes-you ledger (tracking only — nothing is ever sent to anyone).
 //
 // Reply semantics: a plain amount is your share (as before). Adding "split"
 // makes the amount the *total* charge: "40 🤞 split" = $40 total, your share
 // $20, friends owe $20. "40 🤞 split 4" splits four ways. "40 🤞 owes 15"
-// means $15 of the $40 is owed back to you. The owed part is tracked until a
-// matching incoming Venmo payment settles it, or you reply "settled".
+// means $15 of the $40 is owed back to you. Add a name to track who owes it:
+// "40 🤞 split rahul", "40 🤞 split 4 rahul", "40 owes rahul 15",
+// "40 owes 15 rahul". The owed part is tracked until a matching incoming
+// Venmo payment settles it, or you reply "settled".
 
 const round2 = (value) => Math.round(value * 100) / 100
 
+const NAME = "[A-Za-z][A-Za-z'-]*"
+const cleanName = (name) =>
+  name ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : null
+
 export function extractSplit(text) {
   const raw = String(text || "")
-  const owedMatch = raw.match(/\bowes?\s+\$?(\d+(?:\.\d{1,2})?)\b/i)
+  // "owes rahul 15" / "owes 15 rahul" / "owes 15"
+  const owedNamed = raw.match(new RegExp(`\\bowes?\\s+(${NAME})\\s+\\$?(\\d+(?:\\.\\d{1,2})?)\\b`, "i"))
+  if (owedNamed) {
+    return {
+      split: { type: "owed", owedAmount: Number(owedNamed[2]), owedBy: cleanName(owedNamed[1]) },
+      rest: raw.replace(owedNamed[0], " ").trim(),
+    }
+  }
+  const owedMatch = raw.match(new RegExp(`\\bowes?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)(?:\\s+(${NAME}))?\\b`, "i"))
   if (owedMatch) {
     return {
-      split: { type: "owed", owedAmount: Number(owedMatch[1]) },
+      split: { type: "owed", owedAmount: Number(owedMatch[1]), owedBy: cleanName(owedMatch[2]) },
       rest: raw.replace(owedMatch[0], " ").trim(),
     }
   }
-  const splitMatch = raw.match(/\bsplit(?:\s+(\d+))?\b/i)
+  // "split" / "split 4" / "split rahul" / "split 4 rahul" / "split rahul 4"
+  const splitMatch = raw.match(
+    new RegExp(`\\bsplit(?:\\s+(\\d+))?(?:\\s+(${NAME}))?(?:\\s+(\\d+))?\\b`, "i"),
+  )
   if (splitMatch) {
-    const people = splitMatch[1] ? Number(splitMatch[1]) : 2
+    const people = splitMatch[1] ? Number(splitMatch[1]) : splitMatch[3] ? Number(splitMatch[3]) : 2
     if (!Number.isInteger(people) || people < 2 || people > 20) return null
     return {
-      split: { type: "equal", people },
+      split: { type: "equal", people, owedBy: cleanName(splitMatch[2]) },
       rest: raw.replace(splitMatch[0], " ").trim(),
     }
   }
@@ -30,14 +47,14 @@ export function extractSplit(text) {
 }
 
 export function computeSplit(total, split) {
-  if (!split) return { share: round2(total), owedAmount: 0 }
+  if (!split) return { share: round2(total), owedAmount: 0, owedBy: null }
   if (split.type === "owed") {
     const owedAmount = round2(split.owedAmount)
     if (!(owedAmount > 0) || owedAmount >= total) return null
-    return { share: round2(total - owedAmount), owedAmount }
+    return { share: round2(total - owedAmount), owedAmount, owedBy: split.owedBy || null }
   }
   const share = round2(total / split.people)
-  return { share, owedAmount: round2(total - share) }
+  return { share, owedAmount: round2(total - share), owedBy: split.owedBy || null }
 }
 
 /**
@@ -70,4 +87,18 @@ export function outstandingOwed(expenses) {
     count: outstanding.length,
     oldestDate: outstanding.map((expense) => expense.date).sort()[0] || null,
   }
+}
+
+/** Outstanding owed grouped by person: [{ name, total, count }] desc. */
+export function owedByPerson(expenses) {
+  const byName = new Map()
+  for (const expense of expenses || []) {
+    if (expense.owedStatus !== "Outstanding" || !(Number(expense.owedAmount) > 0)) continue
+    const name = expense.owedBy || "Friends"
+    const entry = byName.get(name) || { name, total: 0, count: 0 }
+    entry.total = round2(entry.total + Number(expense.owedAmount))
+    entry.count += 1
+    byName.set(name, entry)
+  }
+  return [...byName.values()].sort((a, b) => b.total - a.total)
 }

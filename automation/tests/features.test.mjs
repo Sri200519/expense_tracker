@@ -32,11 +32,11 @@ test("does not learn inconsistent merchants", () => {
 })
 
 test("computes split shares and owed amounts", () => {
-  assert.deepEqual(computeSplit(40, { type: "equal", people: 2 }), { share: 20, owedAmount: 20 })
-  assert.deepEqual(computeSplit(40, { type: "equal", people: 4 }), { share: 10, owedAmount: 30 })
-  assert.deepEqual(computeSplit(40, { type: "owed", owedAmount: 15 }), { share: 25, owedAmount: 15 })
+  assert.deepEqual(computeSplit(40, { type: "equal", people: 2, owedBy: null }), { share: 20, owedAmount: 20, owedBy: null })
+  assert.deepEqual(computeSplit(40, { type: "equal", people: 4, owedBy: null }), { share: 10, owedAmount: 30, owedBy: null })
+  assert.deepEqual(computeSplit(40, { type: "owed", owedAmount: 15, owedBy: null }), { share: 25, owedAmount: 15, owedBy: null })
   assert.equal(computeSplit(40, { type: "owed", owedAmount: 40 }), null)
-  assert.deepEqual(computeSplit(12, null), { share: 12, owedAmount: 0 })
+  assert.deepEqual(computeSplit(12, null), { share: 12, owedAmount: 0, owedBy: null })
 })
 
 test("matches incoming Venmo payments to the oldest outstanding owed entry", () => {
@@ -62,7 +62,7 @@ test("parses cash expenses messaged directly to the bot", () => {
     amount: 12, spentFor: "Me", category: "Food", merchant: "Coffee", split: null,
   })
   assert.equal(parseManualExpense("cash 12.50 😬 groceries").category, "Groceries")
-  assert.deepEqual(parseManualExpense("40 🤞 cash dinner split").split, { type: "equal", people: 2 })
+  assert.deepEqual(parseManualExpense("40 🤞 cash dinner split").split, { type: "equal", people: 2, owedBy: null })
   assert.equal(parseManualExpense("12 🤡"), null) // ambiguous: probably a missed reply
   assert.equal(parseManualExpense("hello"), null)
 })

@@ -36,6 +36,7 @@ interface Expense {
   pending?: boolean
   owedAmount?: number
   owedStatus?: string | null
+  owedBy?: string | null
   notes?: string
   receiptImageUrl?: string | null
 }
@@ -200,6 +201,7 @@ export function ExpenseTracker() {
   const { toast } = useToast()
   const [activeTab, setActiveTab] = useState<"expenses" | "analytics">("expenses")
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses)
+  const [tracking, setTracking] = useState<any[]>([])
   const [isLoadingExpenses, setIsLoadingExpenses] = useState(true)
   const [visibleExpenseCount, setVisibleExpenseCount] = useState(10)
 
@@ -216,6 +218,7 @@ export function ExpenseTracker() {
             }))
             .filter((e: Expense) => Number.isFinite(e.amount) && e.amount > 0)
           setExpenses(formatted)
+          setTracking(Array.isArray(data.tracking) ? data.tracking : [])
         }
       } catch (error) {
         console.error("Failed to fetch expenses:", error)
@@ -914,7 +917,7 @@ export function ExpenseTracker() {
             </div>
           </div>
         ) : (
-          <SpendingDashboard expenses={expenses} />
+          <SpendingDashboard expenses={expenses} tracking={tracking} />
         )}
       </div>
 
