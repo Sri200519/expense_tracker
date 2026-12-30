@@ -14,6 +14,13 @@ export interface SpentForOption {
 
 export const SPENT_FOR_OPTIONS = budgetConfig.spentFor as SpentForOption[]
 export const RECOMMENDATION = budgetConfig.recommendations
+export const AMEX_CREDITS = (budgetConfig as any).amexCredits as Array<{
+  id: string
+  label: string
+  amount: number
+  period: string
+  merchants: string[]
+}>
 
 export interface BudgetExpense {
   amount: number
@@ -25,6 +32,9 @@ export interface BudgetExpense {
   owedStatus?: string | null
   owedBy?: string | null
   merchant?: string
+  expectedCredit?: number
+  creditProgram?: string | null
+  statementAmount?: number | null
 }
 
 export function spentForLabel(value?: string | null): string {
@@ -281,4 +291,44 @@ export function computeAnviSummary(expenses: BudgetExpense[], now = new Date()):
     topMerchants: [...merchants.entries()].map(([merchant, total]) => ({ merchant, total })).sort((a, b) => b.total - a.total).slice(0, 3),
     byCategory: [...categories.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total),
   }
+}
+
+export interface AmexCreditBalance {
+  id: string
+  label: string
+  amount: number
+  period: string
+  used: number
+  remaining: number
+}
+
+export function computeAmexCreditBalances(
+  expenses: BudgetExpense[],
+  now = new Date(),
+): AmexCreditBalance[] {
+  return AMEX_CREDITS.map((program) => {
+    const inPeriod = (date: Date) =>
+      program.period === "semiannual"
+        ? date.getFullYear() === now.getFullYear() &&
+          (date.getMonth() <= 5) === (now.getMonth() <= 5)
+        : date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()
+    const used = round2(
+      expenses
+        .filter(
+          (expense) =>
+            expense.creditProgram === program.id &&
+            (expense.expectedCredit || 0) > 0 &&
+            inPeriod(expense.date),
+        )
+        .reduce((sum, expense) => sum + (expense.expectedCredit || 0), 0),
+    )
+    return {
+      id: program.id,
+      label: program.label,
+      amount: program.amount,
+      period: program.period,
+      used,
+      remaining: round2(Math.max(program.amount - used, 0)),
+    }
+  })
 }

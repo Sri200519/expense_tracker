@@ -76,6 +76,8 @@ export async function ensureExpenseSchema() {
     }
   }
   if (!existing["Owed By"]) additions["Owed By"] = { rich_text: {} }
+  if (!existing["Expected Credit"]) additions["Expected Credit"] = { number: { format: "dollar" } }
+  if (!existing["Credit Program"]) additions["Credit Program"] = { rich_text: {} }
   if (!existing["Telegram Message ID"]) additions["Telegram Message ID"] = { number: {} }
   if (!existing["Telegram User Message ID"]) additions["Telegram User Message ID"] = { number: {} }
   if (!existing["Owed Amount"]) additions["Owed Amount"] = { number: { format: "dollar" } }
@@ -234,6 +236,9 @@ export async function listBudgetExpenses() {
     owedAmount: pageNumber(page.properties?.["Owed Amount"]) || 0,
     owedStatus: pageSelect(page.properties?.["Owed Status"]) || null,
     owedBy: pageText(page.properties?.["Owed By"]) || null,
+    expectedCredit: pageNumber(page.properties?.["Expected Credit"]) || 0,
+    creditProgram: pageText(page.properties?.["Credit Program"]) || null,
+    statementAmount: pageNumber(page.properties?.["Statement Amount"]),
   }))
 }
 
@@ -278,6 +283,7 @@ export function transactionProperties({
   includeNotes = true,
   spentFor = null,
   personalAmount = null,
+  expectedCredit = null,
 }) {
   const merchant = transaction.merchant_name || transaction.name || "Unknown"
   const pfc = transaction.personal_finance_category
@@ -308,6 +314,10 @@ export function transactionProperties({
   }
 
   if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
+  if (expectedCredit) {
+    properties["Expected Credit"] = { number: expectedCredit.credit }
+    properties["Credit Program"] = richText(expectedCredit.program.id)
+  }
   if (!preservePersonalAmount) {
     properties["Total Amount"] = { number: excluded ? 0 : personalAmount }
   }
@@ -344,7 +354,7 @@ export async function markNotificationMissing(pageId) {
   })
 }
 
-export async function applyPersonalReview(pageId, amount, category, existingNotes, spentFor = null, owed = null) {
+export async function applyPersonalReview(pageId, amount, category, existingNotes, spentFor = null, owed = null, credit = null) {
   const categoryLine = category ? ` | Category confirmed: ${category}` : ""
   const spentForLine = spentFor ? ` | Spent for: ${spentFor}` : ""
   const reviewLine = `Your share confirmed from Telegram: $${amount.toFixed(2)}${categoryLine}${spentForLine}`
@@ -363,6 +373,10 @@ export async function applyPersonalReview(pageId, amount, category, existingNote
     properties["Owed Status"] =
       owed.owedAmount > 0 ? { select: { name: "Outstanding" } } : { select: null }
     properties["Owed By"] = richText(owed.owedAmount > 0 ? owed.owedBy || "" : "")
+  }
+  if (credit) {
+    properties["Expected Credit"] = { number: credit.credit }
+    properties["Credit Program"] = richText(credit.program.id)
   }
   return updateExpense(pageId, properties)
 }

@@ -37,6 +37,9 @@ interface Expense {
   owedAmount?: number
   owedStatus?: string | null
   owedBy?: string | null
+  expectedCredit?: number
+  creditProgram?: string | null
+  statementAmount?: number | null
   notes?: string
   receiptImageUrl?: string | null
 }
@@ -216,7 +219,7 @@ export function ExpenseTracker() {
               ...e,
               date: new Date(e.date)
             }))
-            .filter((e: Expense) => Number.isFinite(e.amount) && e.amount > 0)
+            .filter((e: Expense) => Number.isFinite(e.amount) && (e.amount > 0 || (e.expectedCredit || 0) > 0))
           setExpenses(formatted)
           setTracking(Array.isArray(data.tracking) ? data.tracking : [])
         }
@@ -882,6 +885,12 @@ export function ExpenseTracker() {
                           <p className="text-sm text-muted-foreground">
                             {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
                           </p>
+                          {(expense.expectedCredit || 0) > 0 && (
+                            <p className="text-xs text-emerald-500">
+                              💳 ${expense.expectedCredit!.toFixed(2)} Amex credit expected
+                              {expense.statementAmount ? ` on $${expense.statementAmount.toFixed(2)}` : ""}
+                            </p>
+                          )}
                           {(expense.owedAmount || 0) > 0 && (
                             <p className={cn("text-xs", expense.owedStatus === "Settled" ? "text-emerald-500" : "text-orange-400")}>
                               🤞 ${expense.owedAmount!.toFixed(2)}{" "}
@@ -891,7 +900,7 @@ export function ExpenseTracker() {
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={cn("font-semibold", expense.amount < 0 ? "text-green-500" : "text-foreground")}>
-                            {expense.amount < 0 ? "+" : "-"}${Math.abs(expense.amount).toFixed(2)}
+                            {expense.amount === 0 ? "$0.00" : `${expense.amount < 0 ? "+" : "-"}$${Math.abs(expense.amount).toFixed(2)}`}
                           </span>
                           <button
                             onClick={() => handleDeleteExpense(expense.id)}

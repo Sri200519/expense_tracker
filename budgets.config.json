@@ -1,1 +1,83 @@
-{"recommendations":{"lookbackCompleteMonths":3,"reductionPercent":10},"spentFor":[{"aliases":["me","myself","clown"],"emoji":"🤡","monthlyLimit":30,"value":"Me"},{"aliases":["anvi"],"emoji":"❤️","monthlyLimit":null,"value":"Anvi"},{"aliases":["friends","friend"],"emoji":"🤞","monthlyLimit":null,"value":"Friends"},{"aliases":["necessities","necessity","necessary","essentials","essential"],"emoji":"😬","monthlyLimit":null,"value":"Necessities"}]}
+{
+  "recommendations": {
+    "lookbackCompleteMonths": 3,
+    "reductionPercent": 10
+  },
+  "spentFor": [
+    {
+      "aliases": [
+        "me",
+        "myself",
+        "clown"
+      ],
+      "emoji": "\ud83e\udd21",
+      "monthlyLimit": 30,
+      "value": "Me"
+    },
+    {
+      "aliases": [
+        "anvi"
+      ],
+      "emoji": "\u2764\ufe0f",
+      "monthlyLimit": null,
+      "value": "Anvi"
+    },
+    {
+      "aliases": [
+        "friends",
+        "friend"
+      ],
+      "emoji": "\ud83e\udd1e",
+      "monthlyLimit": null,
+      "value": "Friends"
+    },
+    {
+      "aliases": [
+        "necessities",
+        "necessity",
+        "necessary",
+        "essentials",
+        "essential"
+      ],
+      "emoji": "\ud83d\ude2c",
+      "monthlyLimit": null,
+      "value": "Necessities"
+    }
+  ],
+  "amexCredits": [
+    {
+      "id": "dunkin",
+      "label": "Dunkin'",
+      "amount": 7,
+      "period": "monthly",
+      "merchants": [
+        "dunkin"
+      ]
+    },
+    {
+      "id": "dining",
+      "label": "Dining (Grubhub)",
+      "amount": 10,
+      "period": "monthly",
+      "merchants": [
+        "grubhub",
+        "seamless",
+        "buffalo wild wings",
+        "five guys",
+        "cheesecake factory",
+        "wonder"
+      ]
+    },
+    {
+      "id": "resy",
+      "label": "Resy",
+      "amount": 50,
+      "period": "semiannual",
+      "merchants": [
+        "resy",
+        "exploretock",
+        "tock"
+      ]
+    }
+  ]
+}

@@ -25,6 +25,7 @@ test("parses amount plus a Notion category", () => {
     spentForProvided: false,
     split: null,
     settled: false,
+    creditProgramId: null,
   })
   assert.equal(normalizeCategory("transport"), "Transport")
 })
@@ -40,6 +41,7 @@ test("flags an unknown supplied category", () => {
     spentForProvided: false,
     split: null,
     settled: false,
+    creditProgramId: null,
   })
 })
 
@@ -54,6 +56,7 @@ test("uses all for the complete statement amount", () => {
     spentForProvided: false,
     split: null,
     settled: false,
+    creditProgramId: null,
   })
   assert.deepEqual(parseReviewReply("ALL | food"), {
     amount: null,
@@ -65,6 +68,7 @@ test("uses all for the complete statement amount", () => {
     spentForProvided: false,
     split: null,
     settled: false,
+    creditProgramId: null,
   })
 })
 

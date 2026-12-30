@@ -26,6 +26,7 @@ export async function sendTransactionReview({
   category,
   categoryNeedsReview,
   learnedLabel = null,
+  credit = null,
 }) {
   const config = telegramConfig({ optional: true })
   if (!config) return null
@@ -39,6 +40,11 @@ export async function sendTransactionReview({
     `${itemLabel} • ${date} • ${displayedAmount}`,
     `Category: ${category}${categoryNeedsReview ? " (please confirm)" : ""}`,
     ...(learnedLabel ? [`Learned from past charges: ${learnedLabel} — just reply your amount.`] : []),
+    ...(credit && credit.credit > 0
+      ? [`💳 Amex ${credit.program.label} credit: -$${credit.credit.toFixed(2)} expected, so net $${credit.net.toFixed(2)}. Reply all + tag to confirm the net amount.`]
+      : credit
+        ? [`💳 Amex ${credit.program.label} credit already used up this period, so this one is full price.`]
+        : []),
     "",
     "Reply with your amount and who it was for:",
     spentForNames(),
@@ -90,11 +96,11 @@ export function configuredTelegramChatId() {
   return String(telegramConfig({ optional: false }).chatId)
 }
 
-export async function sendAutoSavedConfirmation({ merchant, amount, category, spentForLabel: label }) {
+export async function sendAutoSavedConfirmation({ merchant, amount, category, spentForLabel: label, credit = null }) {
   const config = telegramConfig({ optional: true })
   if (!config) return null
   const text = [
-    `Auto-saved: ${merchant} — $${Math.abs(amount).toFixed(2)}`,
+    `Auto-saved: ${merchant} — $${Math.abs(amount).toFixed(2)}${credit && credit.credit > 0 ? ` net (after $${credit.credit.toFixed(2)} Amex ${credit.program.label} credit)` : ""}`,
     `${label} · ${category} (learned from your past reviews)`,
     "Reply with a different amount/tag to correct it, 40 🤞 split if friends owe part, or 0 to remove.",
   ].join("\n")

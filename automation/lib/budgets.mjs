@@ -1,6 +1,7 @@
 import budgetConfig from "../../budgets.config.json" with { type: "json" }
 import { SPENT_FOR_OPTIONS, spentForLabel } from "./spent-for.mjs"
 import { outstandingOwed, owedByPerson } from "./owed.mjs"
+import { creditBalances } from "./amex-credits.mjs"
 
 // Budget rules live in budgets.config.json (shared with the app):
 // 🤡 Me has a hard monthly limit; ❤️ Anvi / 🤞 Friends / 😬 Necessities are
@@ -157,6 +158,7 @@ export function computeBudgetSummary(expenses, today) {
     me: bySpentFor.find((entry) => entry.value === "Me"),
     owed: outstandingOwed(all),
     owedByPerson: owedByPerson(all),
+    amexCredits: creditBalances(expenses, today),
     bySpentFor,
     untagged,
     byCategory,
@@ -224,6 +226,13 @@ export function formatBudgetReminder(summary) {
     for (const person of summary.owedByPerson || []) {
       lines.push(`  ${person.name}: ${money(person.total)} (${person.count})`)
     }
+  }
+
+  if (summary.amexCredits?.length) {
+    lines.push(
+      "",
+      `💳 Amex credits left: ${summary.amexCredits.map((entry) => `${entry.label} ${money(entry.remaining)}${entry.period === "semiannual" ? " (half-year)" : ""}`).join(" · ")}`,
+    )
   }
 
   lines.push("", `Total this month: ${money(summary.monthTotal)} across ${summary.monthCount} charges.`)

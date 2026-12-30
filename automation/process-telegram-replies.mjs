@@ -19,6 +19,7 @@ import { extractSpentFor, spentForLabel, spentForNames } from "./lib/spent-for.m
 import { computeSplit, extractSplit } from "./lib/owed.mjs"
 import { parseManualExpense } from "./lib/manual-expense.mjs"
 import { parseTrackingMessage, parseTrackingReply, trackingStatus, withStatus } from "./lib/tracking.mjs"
+import { creditProgramById, creditUsedMap, expectedAmexCredit } from "./lib/amex-credits.mjs"
 import {
   acknowledgeTelegramUpdates,
   configuredTelegramChatId,
@@ -57,10 +58,24 @@ export function parseReviewReply(text) {
     return {
       amount: null, useFullAmount: false, amountProvided: false,
       categoryProvided: false, category: null,
-      spentFor: null, spentForProvided: false, split: null, settled: true,
+      spentFor: null, spentForProvided: false, split: null, settled: true, creditProgramId: null,
     }
   }
-  const splitResult = extractSplit(raw)
+  // Amex credit keyword, e.g. "all ❤️ resy" for a Resy restaurant charge
+  // (the merchant name alone does not reveal it).
+  let creditProgramId = null
+  let withoutCredit = raw
+  const creditMatch = raw.match(/\b(resy|grubhub|dunkin)\b/i)
+  if (creditMatch) {
+    creditProgramId =
+      creditMatch[1].toLowerCase() === "resy"
+        ? "resy"
+        : creditMatch[1].toLowerCase() === "grubhub"
+          ? "dining"
+          : "dunkin"
+    withoutCredit = raw.replace(creditMatch[0], " ").trim()
+  }
+  const splitResult = extractSplit(withoutCredit)
   if (!splitResult) return null
 
   // Pull the spent-for tag out first, wherever it sits in the message, so
@@ -147,6 +162,7 @@ export function parseReviewReply(text) {
     spentForProvided: Boolean(spentFor),
     split: splitResult.split,
     settled: false,
+    creditProgramId,
   }
 }
 
@@ -422,10 +438,42 @@ async function main() {
       )
       continue
     }
-    const amount = splitResult.share
+    // Amex statement credit: predicted at sync, or named in the reply
+    // ("all ❤️ resy"). "all" and splits are statement amounts, so the
+    // credit comes off your share; a plain amount you type is taken as
+    // the net you actually paid.
+    let credit = null
+    const storedCredit = pageNumber(page.properties?.["Expected Credit"]) || 0
+    const storedProgram = creditProgramById(pageText(page.properties?.["Credit Program"]))
+    if (parsed.creditProgramId && parsed.creditProgramId !== storedProgram?.id) {
+      const used = creditUsedMap(
+        pages
+          .filter((entry) => entry.id !== page.id)
+          .map((entry) => ({
+            creditProgram: pageText(entry.properties?.["Credit Program"]) || null,
+            expectedCredit: pageNumber(entry.properties?.["Expected Credit"]) || 0,
+            date: entry.properties?.Date?.date?.start || "",
+          })),
+      )
+      credit = expectedAmexCredit({
+        merchant: pageText(page.properties?.Merchant),
+        amount: splitResult.share,
+        date: page.properties?.Date?.date?.start || todayString(),
+        itemLabel: "American Express",
+        usedByPeriod: used,
+        programId: parsed.creditProgramId,
+      })
+    } else if (storedProgram && storedCredit > 0) {
+      credit = { program: storedProgram, credit: Math.min(storedCredit, splitResult.share) }
+    }
+    const applyCredit = Boolean(credit && credit.credit > 0 && (parsed.useFullAmount || parsed.split || parsed.creditProgramId))
+    const amount = applyCredit
+      ? Math.max(Math.round((splitResult.share - credit.credit) * 100) / 100, 0)
+      : splitResult.share
     const owed = parsed.split ? splitResult : null
+    const netZeroByCredit = amount === 0 && applyCredit
 
-    if (amount <= 0) {
+    if (amount <= 0 && !netZeroByCredit) {
       if (pageCheckbox(page.properties?.Excluded)) {
         await sendTelegramConfirmation("This transaction is already excluded from your expense sheet.", message.message_id)
         continue
@@ -470,7 +518,7 @@ async function main() {
     }
 
     const notes = pageText(page.properties?.Notes)
-    await applyPersonalReview(page.id, amount, parsed.category, notes, parsed.spentFor, owed)
+    await applyPersonalReview(page.id, amount, parsed.category, notes, parsed.spentFor, owed, applyCredit ? credit : null)
     // Keep the in-memory page current so a second reply in the same batch
     // (e.g. amount first, tag second) sees the saved values.
     page.properties["Total Amount"] = { number: amount }
@@ -489,6 +537,7 @@ async function main() {
       `Saved $${Math.abs(amount).toFixed(2)} for ${merchant}` +
         `${categoryName ? ` in ${categoryName}` : ""}` +
         `${effectiveSpentFor ? ` — ${spentForLabel(effectiveSpentFor)}` : `. Tag it by replying e.g. ${Math.abs(amount).toFixed(2)} 🤡`}` +
+        `${applyCredit ? ` (net after $${credit.credit.toFixed(2)} Amex ${credit.program.label} credit)` : ""}` +
         `${owed?.owedAmount > 0 ? `. $${owed.owedAmount.toFixed(2)} owed back to you${owed.owedBy ? ` by ${owed.owedBy}` : ""} — reply settled when paid.` : "."}`,
       message.message_id,
     )

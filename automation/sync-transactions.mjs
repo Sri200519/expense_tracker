@@ -21,6 +21,7 @@ import {
 } from "./lib/notion.mjs"
 import { buildLearnedRules, learnedRuleFor } from "./lib/learned-rules.mjs"
 import { matchOwedSettlement } from "./lib/owed.mjs"
+import { creditUsedMap, expectedAmexCredit } from "./lib/amex-credits.mjs"
 import { matchRefund, withStatus } from "./lib/tracking.mjs"
 import { spentForLabel } from "./lib/spent-for.mjs"
 import { fetchTransactions } from "./lib/plaid.mjs"
@@ -68,7 +69,7 @@ function differs(page, transaction, itemLabel) {
   )
 }
 
-async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNeedsReview, learnedRule = null) {
+async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNeedsReview, learnedRule = null, credit = null) {
   if (isPendingTransaction(transaction)) return false
   if (pageCheckbox(page.properties?.Excluded)) return false
   const existingMessageId = pageNumber(page.properties?.["Telegram Message ID"])
@@ -92,6 +93,7 @@ async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNe
     learnedLabel: learnedRule
       ? `${spentForLabel(learnedRule.spentFor)} · ${learnedRule.category}`
       : null,
+    credit,
   })
   await markNotification(page.id, message.message_id)
   await sleep(WRITE_DELAY_MS)
@@ -104,6 +106,15 @@ async function main() {
 
   const existingPages = await listPlaidExpenses()
   const pagesByTransactionId = new Map(existingPages.map((page) => [plaidTransactionId(page), page]))
+  // Amex statement credits already predicted this period, so a second
+  // Dunkin' run only gets whatever of the $7 is left.
+  const creditUsed = creditUsedMap(
+    existingPages.map((page) => ({
+      creditProgram: pageText(page.properties?.["Credit Program"]) || null,
+      expectedCredit: pageNumber(page.properties?.["Expected Credit"]) || 0,
+      date: page.properties?.Date?.date?.start || "",
+    })),
+  )
   const items = configuredPlaidItems()
   const importStartDate = process.env.PLAID_IMPORT_START_DATE?.trim() || dateString(new Date())
   const amexImportStartDate = process.env.AMEX_IMPORT_START_DATE?.trim() || importStartDate
@@ -213,6 +224,19 @@ async function main() {
       const merchantName = transaction.merchant_name || transaction.name || "Unknown"
       const learnedRule = !page && !inherited ? learnedRuleFor(learnedRules, merchantName) : null
       const autoSave = Boolean(learnedRule?.autoApply)
+      const credit = !page
+        ? expectedAmexCredit({
+            merchant: merchantName,
+            amount: transaction.amount,
+            date: transaction.date,
+            itemLabel: item.label,
+            usedByPeriod: creditUsed,
+          })
+        : null
+      if (credit && credit.credit > 0) {
+        const key = `${credit.program.id}:${credit.period}`
+        creditUsed.set(key, Math.round(((creditUsed.get(key) || 0) + credit.credit) * 100) / 100)
+      }
 
       if (!page) {
         page = await createExpense({
@@ -230,8 +254,9 @@ async function main() {
             personalAmount: inherited?.reviewed
               ? inherited.amount
               : autoSave
-                ? transaction.amount
+                ? Math.round((transaction.amount - (credit?.credit || 0)) * 100) / 100
                 : null,
+            expectedCredit: credit,
           }),
           ...(inherited?.telegramMessageId
             ? { "Telegram Message ID": { number: inherited.telegramMessageId } }
@@ -278,9 +303,10 @@ async function main() {
         if (autoSave && !pageNumber(page.properties?.["Telegram Message ID"])) {
           const confirmation = await sendAutoSavedConfirmation({
             merchant: merchantName,
-            amount: transaction.amount,
+            amount: Math.round((transaction.amount - (credit?.credit || 0)) * 100) / 100,
             category: learnedRule.category,
             spentForLabel: spentForLabel(learnedRule.spentFor),
+            credit,
           })
           if (confirmation?.message_id) {
             await markAutoSaved(page.id, confirmation.message_id)
@@ -295,6 +321,7 @@ async function main() {
             learnedRule?.category || category,
             learnedRule ? false : categoryNeedsReview,
             learnedRule,
+            credit,
           )
         ) {
           summary.notified += 1

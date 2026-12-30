@@ -43,8 +43,10 @@ export async function GET() {
                 number: { is_not_empty: true }
               },
               {
-                property: "Total Amount",
-                number: { greater_than: 0 }
+                or: [
+                  { property: "Total Amount", number: { greater_than: 0 } },
+                  { property: "Expected Credit", number: { greater_than: 0 } },
+                ],
               }
             ]
           },
@@ -92,6 +94,10 @@ export async function GET() {
         owedAmount,
         owedStatus,
         owedBy,
+        expectedCredit: properties["Expected Credit"]?.number || 0,
+        creditProgram:
+          properties["Credit Program"]?.rich_text?.map((part: any) => part.plain_text || "").join("") || null,
+        statementAmount: properties["Statement Amount"]?.number ?? null,
       }
     })
 

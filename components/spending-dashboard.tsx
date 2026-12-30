@@ -19,7 +19,7 @@ import {
   Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { computeAnviSummary, computeBudgetSummary, computeMonthlyRecap, spentForLabel } from "@/lib/budgets"
+import { computeAmexCreditBalances, computeAnviSummary, computeBudgetSummary, computeMonthlyRecap, spentForLabel } from "@/lib/budgets"
 
 interface Expense {
   id: string
@@ -33,6 +33,9 @@ interface Expense {
   owedAmount?: number
   owedStatus?: string | null
   owedBy?: string | null
+  expectedCredit?: number
+  creditProgram?: string | null
+  statementAmount?: number | null
 }
 
 export interface TrackingEntry {
@@ -81,7 +84,7 @@ const currency = new Intl.NumberFormat("en-US", {
 export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboardProps) {
   const [visibleTransactionCount, setVisibleTransactionCount] = useState(20)
   const now = new Date()
-  const validExpenses = expenses.filter((expense) => Number.isFinite(expense.amount) && expense.amount > 0)
+  const validExpenses = expenses.filter((expense) => Number.isFinite(expense.amount) && (expense.amount > 0 || (expense.expectedCredit || 0) > 0))
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
   const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 
@@ -135,6 +138,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
   const budget = computeBudgetSummary(validExpenses, now)
   const recap = computeMonthlyRecap(validExpenses, now)
   const anvi = computeAnviSummary(validExpenses, now)
+  const amexCredits = computeAmexCreditBalances(validExpenses, now)
   const waitingTracking = tracking.filter((entry) => entry.status === "waiting")
   const plannedDates = waitingTracking.filter((entry) => entry.source === "DatePlan")
   const plannedDatesTotal = plannedDates.reduce((sum, entry) => sum + entry.amount, 0)
@@ -258,6 +262,12 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
 
         <p className="text-xs text-muted-foreground mt-3">
           Month-end forecast at this pace: {currency.format(budget.forecastTotal)}
+        </p>
+        <p className="text-xs text-muted-foreground mt-1">
+          💳 Amex credits left:{" "}
+          {amexCredits
+            .map((entry) => `${entry.label} ${currency.format(entry.remaining)}${entry.period === "semiannual" ? " (half-year)" : ""}`)
+            .join(" · ")}
         </p>
 
         {budget.byCategory.some((entry) => entry.recommended !== null) && (
@@ -602,6 +612,9 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
                     <p className="text-sm font-medium text-foreground truncate">{expense.merchant}</p>
                     <p className="text-xs text-muted-foreground truncate">
                       {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
+                      {(expense.expectedCredit || 0) > 0
+                        ? ` · 💳 ${currency.format(expense.expectedCredit!)} credit expected`
+                        : ""}
                       {(expense.owedAmount || 0) > 0
                         ? expense.owedStatus === "Settled"
                           ? ` · 🤞 ${currency.format(expense.owedAmount!)} paid back`
@@ -610,7 +623,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
                     </p>
                   </div>
                   <span className="text-sm font-semibold text-foreground">
-                    -${expense.amount.toFixed(2)}
+                    {expense.amount === 0 ? "$0.00" : `-$${expense.amount.toFixed(2)}`}
                   </span>
                 </div>
               )
