@@ -3,8 +3,11 @@ name: Daily budget reminder
 on:
   workflow_dispatch:
   schedule:
-    # 9:00 AM America/New_York, after the previous evening's expense sync.
-    - cron: "0 9 * * *"
+    # ~9:00 AM America/New_York. Two times because GitHub sometimes drops a
+    # schedule; the script dedupes so only one reminder sends per day.
+    - cron: "3 9 * * *"
+      timezone: "America/New_York"
+    - cron: "33 9 * * *"
       timezone: "America/New_York"
 
 permissions:
