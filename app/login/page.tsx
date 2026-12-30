@@ -51,7 +51,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8">
           <div className="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
@@ -68,7 +68,9 @@ export default function LoginPage() {
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
               placeholder="Passphrase"
-              className="w-full bg-secondary text-foreground rounded-2xl py-4 px-5 focus:outline-none focus:ring-2 focus:ring-primary text-center tracking-widest placeholder:tracking-normal"
+              autoComplete="current-password"
+              enterKeyHint="go"
+              className="w-full bg-secondary text-foreground text-base rounded-2xl py-4 px-5 focus:outline-none focus:ring-2 focus:ring-primary text-center tracking-widest placeholder:tracking-normal"
               disabled={isLoading}
               autoFocus
             />

@@ -173,21 +173,23 @@ function SpentForPicker({
   onChange: (value: string | null) => void
 }) {
   return (
-    <div className="flex gap-2">
+    <div className="grid grid-cols-4 gap-2">
       {SPENT_FOR_OPTIONS.map((option) => (
         <button
           key={option.value}
           type="button"
           onClick={() => onChange(value === option.value ? null : option.value)}
           className={cn(
-            "flex-1 py-2 rounded-xl text-sm font-medium transition-all active:scale-95",
+            "flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-2 font-medium transition-all active:scale-95",
             value === option.value
               ? "bg-primary text-primary-foreground"
               : "bg-secondary text-muted-foreground"
           )}
           aria-label={`Spent for ${option.value}`}
+          aria-pressed={value === option.value}
         >
-          {option.emoji} {option.value}
+          <span className="text-base leading-none">{option.emoji}</span>
+          <span className="w-full truncate text-center text-[10px] leading-tight">{option.value}</span>
         </button>
       ))}
     </div>
@@ -525,11 +527,11 @@ export function ExpenseTracker() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="min-h-dvh bg-background flex flex-col">
       {/* Main Content */}
-      <div className="flex-1 pb-20">
+      <div className="flex-1 pb-28">
         {activeTab === "expenses" ? (
-          <div className="px-4 pt-12 max-w-md mx-auto">
+          <div className="px-4 safe-area-pt max-w-md mx-auto w-full">
             {/* Header */}
             <header className="mb-4">
               <h1 className="text-2xl font-semibold text-foreground">Expenses</h1>
@@ -551,7 +553,7 @@ export function ExpenseTracker() {
                 className="flex flex-col gap-2"
               >
                 <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg text-muted-foreground">$</span>
                     <input
                       ref={quickInputRef}
@@ -569,7 +571,7 @@ export function ExpenseTracker() {
                     value={quickCategory}
                     onChange={(e) => setQuickCategory(e.target.value)}
                     disabled={isQuickSubmitting}
-                    className="bg-secondary text-foreground text-sm rounded-xl py-3 px-3 focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer disabled:opacity-50 min-w-[90px]"
+                    className="bg-secondary text-foreground rounded-xl py-3 px-3 focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer disabled:opacity-50 w-[118px] shrink-0"
                   >
                     {categories.map((cat) => (
                       <option key={cat.name} value={cat.name}>{cat.name}</option>
@@ -582,14 +584,16 @@ export function ExpenseTracker() {
                     value={quickMerchant}
                     onChange={(e) => setQuickMerchant(e.target.value)}
                     placeholder="Merchant"
+                      autoComplete="off"
+                      enterKeyHint="done"
                     disabled={isQuickSubmitting}
-                    className="flex-1 bg-secondary text-foreground text-sm font-medium rounded-xl py-3 px-4 focus:outline-none focus:ring-2 focus:ring-primary placeholder:text-muted-foreground disabled:opacity-50"
+                    className="flex-1 min-w-0 bg-secondary text-foreground font-medium rounded-xl py-3 px-4 focus:outline-none focus:ring-2 focus:ring-primary placeholder:text-muted-foreground disabled:opacity-50"
                   />
                   <select
                     value={quickPaymentMethod}
                     onChange={(e) => setQuickPaymentMethod(e.target.value)}
                     disabled={isQuickSubmitting}
-                    className="bg-secondary text-foreground text-sm rounded-xl py-3 px-3 focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer disabled:opacity-50 min-w-[90px]"
+                    className="bg-secondary text-foreground rounded-xl py-3 px-3 focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer disabled:opacity-50 w-[96px] shrink-0"
                   >
                     <option value="Card">Card</option>
                     <option value="Cash">Cash</option>
@@ -746,14 +750,14 @@ export function ExpenseTracker() {
                           key={cat.name}
                           onClick={() => setSelectedCategory(cat.name)}
                           className={cn(
-                            "flex flex-col items-center gap-1.5 p-3 rounded-xl transition-all active:scale-95",
+                            "flex min-h-[64px] flex-col items-center justify-center gap-1.5 px-1 py-3 rounded-xl transition-all active:scale-95",
                             selectedCategory === cat.name
                               ? "bg-primary text-primary-foreground"
                               : "bg-secondary text-muted-foreground hover:bg-secondary/80"
                           )}
                         >
                           <Icon className="w-5 h-5" />
-                          <span className="text-[10px] font-medium">{cat.name}</span>
+                          <span className="w-full truncate text-center text-[10px] font-medium leading-tight">{cat.name}</span>
                         </button>
                       )
                     })}
@@ -888,7 +892,7 @@ export function ExpenseTracker() {
                           </span>
                           <button
                             onClick={() => handleDeleteExpense(expense.id)}
-                            className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-destructive/20 rounded-lg transition-all"
+                            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 p-2.5 -m-1 hover:bg-destructive/20 rounded-lg transition-all"
                             aria-label="Delete expense"
                           >
                             <Trash2 className="w-4 h-4 text-destructive" />
@@ -933,12 +937,12 @@ export function ExpenseTracker() {
       </AlertDialog>
 
       {/* Bottom Tab Bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border px-6 py-3 safe-area-pb">
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur border-t border-border px-4 pt-2 safe-area-pb">
         <div className="max-w-md mx-auto flex justify-around">
           <button
             onClick={() => setActiveTab("expenses")}
             className={cn(
-              "flex flex-col items-center gap-1 px-6 py-2 rounded-xl transition-colors",
+              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-6 py-2 rounded-xl transition-colors active:scale-95",
               activeTab === "expenses"
                 ? "text-primary"
                 : "text-muted-foreground"
@@ -950,7 +954,7 @@ export function ExpenseTracker() {
           <button
             onClick={() => setActiveTab("analytics")}
             className={cn(
-              "flex flex-col items-center gap-1 px-6 py-2 rounded-xl transition-colors",
+              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-6 py-2 rounded-xl transition-colors active:scale-95",
               activeTab === "analytics"
                 ? "text-primary"
                 : "text-muted-foreground"
@@ -964,7 +968,7 @@ export function ExpenseTracker() {
 
       {/* Confirmation Bottom Sheet */}
       <Sheet open={showConfirmSheet} onOpenChange={setShowConfirmSheet}>
-        <SheetContent side="bottom" className="rounded-t-3xl px-4 pb-8 pt-6 max-h-[90vh] overflow-y-auto">
+        <SheetContent side="bottom" className="rounded-t-3xl px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-6 max-h-[92dvh] overflow-y-auto overscroll-contain">
           <div className="w-12 h-1 bg-muted rounded-full mx-auto mb-4" />
           <SheetHeader className="p-0 mb-5">
             <SheetTitle className="text-xl">Confirm Expense</SheetTitle>
@@ -1028,14 +1032,14 @@ export function ExpenseTracker() {
                       key={cat.name}
                       onClick={() => setConfirmCategory(cat.name)}
                       className={cn(
-                        "flex flex-col items-center gap-1.5 p-3 rounded-xl transition-all active:scale-95",
+                        "flex min-h-[64px] flex-col items-center justify-center gap-1.5 px-1 py-3 rounded-xl transition-all active:scale-95",
                         confirmCategory === cat.name
                           ? "bg-primary text-primary-foreground"
                           : "bg-secondary text-muted-foreground"
                       )}
                     >
                       <Icon className="w-5 h-5" />
-                      <span className="text-[10px] font-medium">{cat.name}</span>
+                      <span className="w-full truncate text-center text-[10px] font-medium leading-tight">{cat.name}</span>
                     </button>
                   )
                 })}

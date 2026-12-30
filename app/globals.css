@@ -124,3 +124,32 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  /* iOS Safari zooms the page when a focused field is under 16px. */
+  @media (max-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
+@utility safe-area-pb {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+@utility safe-area-pt {
+  padding-top: max(1.5rem, env(safe-area-inset-top));
+}

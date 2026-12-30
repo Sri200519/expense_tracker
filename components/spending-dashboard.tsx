@@ -139,7 +139,7 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
   const getCategoryInfo = (categoryName: string) => categoryConfig[categoryName] || categoryConfig.Other
 
   return (
-    <div className="min-h-screen bg-background px-4 pb-8 pt-12 max-w-md mx-auto">
+    <div className="min-h-dvh bg-background px-4 pb-28 safe-area-pt max-w-md mx-auto w-full">
       <header className="mb-6">
         <h1 className="text-2xl font-semibold text-foreground">Analytics</h1>
         <p className="text-sm text-muted-foreground">Monthly, category, and card breakdowns</p>
@@ -348,14 +348,14 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
         <div className="space-y-3">
           {monthlyData.map((month) => (
             <div key={month.label} className="flex items-center gap-3">
-              <span className="text-xs text-muted-foreground w-20 shrink-0">{month.label}</span>
+              <span className="text-xs text-muted-foreground w-10 shrink-0">{month.label}</span>
               <div className="flex-1 h-6 bg-secondary rounded-lg overflow-hidden">
                 <div
                   className="h-full rounded-lg bg-primary transition-all duration-500"
                   style={{ width: `${(Math.abs(month.total) / maxMonthlySpend) * 100}%` }}
                 />
               </div>
-              <span className="text-sm font-medium w-20 text-right text-foreground">
+              <span className="text-sm font-medium w-[72px] shrink-0 text-right text-foreground">
                 {currency.format(month.total)}
               </span>
             </div>
