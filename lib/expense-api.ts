@@ -4,6 +4,7 @@ export interface ExpensePayload {
   amount: number
   category: string
   paymentMethod: string
+  spentFor?: string | null
   notes: string
   receiptImageUrl: string | null
 }

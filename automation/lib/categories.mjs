@@ -31,8 +31,9 @@ const DETAIL_CATEGORY_MAP = {
 const MERCHANT_CATEGORY_RULES = [
   { pattern: /\b(smoke shop|vape|vaping|dispensary|cannabis|tobacco)\b/i, category: "Paraphernalia" },
   { pattern: /\b(umass|university|college|campus store|bookstore|textbook|chegg)\b/i, category: "School" },
-  { pattern: /\b(market basket|trader joe'?s|whole foods|stop\s*&\s*shop|aldi|wegmans)\b/i, category: "Groceries" },
+  { pattern: /\b(groceries|market basket|trader joe'?s|whole foods|stop\s*&\s*shop|aldi|wegmans)\b/i, category: "Groceries" },
   { pattern: /\b(uber eats|doordash|grubhub)\b/i, category: "Food" },
+  { pattern: /\b(coffee|dinner|lunch|breakfast|brunch|restaurant|pizza|burger|sushi|taco)\b/i, category: "Food" },
   { pattern: /\b(uber|lyft|mbta|amtrak)\b/i, category: "Transport" },
   { pattern: /\b(netflix|spotify|hulu|ticketmaster|fandango|cinema|movie theater|steam games)\b/i, category: "Entertainment" },
 ]

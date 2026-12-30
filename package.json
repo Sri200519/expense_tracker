@@ -9,7 +9,9 @@
     "lint": "eslint .",
     "sync:expenses": "node automation/sync-transactions.mjs",
     "sync:replies": "node automation/process-telegram-replies.mjs",
-    "test:automation": "node --test automation/tests/*.test.mjs"
+    "test:automation": "node --test automation/tests/*.test.mjs",
+    "budget:reminder": "node automation/send-budget-reminder.mjs",
+    "budget:recap": "node automation/send-monthly-recap.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

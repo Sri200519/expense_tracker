@@ -1,5 +1,6 @@
 import { telegramConfig } from "./config.mjs"
 import { categoryNames } from "./categories.mjs"
+import { spentForNames } from "./spent-for.mjs"
 
 async function telegramRequest(method, body, { optional = false } = {}) {
   const config = telegramConfig({ optional })
@@ -24,29 +25,37 @@ export async function sendTransactionReview({
   date,
   category,
   categoryNeedsReview,
-  pending,
-  postedFromPending,
+  learnedLabel = null,
 }) {
   const config = telegramConfig({ optional: true })
   if (!config) return null
 
+  // Only posted transactions reach this point (pending ones are held back in
+  // sync-transactions.mjs), so each charge produces exactly one prompt.
   const sign = amount < 0 ? "-$" : "$"
   const displayedAmount = `${sign}${Math.abs(amount).toFixed(2)}`
-  const heading = pending ? "Pending transaction" : postedFromPending ? "Expense posted" : "New posted transaction"
   const text = [
-    `${heading}: ${merchant}`,
+    `New posted transaction: ${merchant}`,
     `${itemLabel} • ${date} • ${displayedAmount}`,
     `Category: ${category}${categoryNeedsReview ? " (please confirm)" : ""}`,
+    ...(learnedLabel ? [`Learned from past charges: ${learnedLabel} — just reply your amount.`] : []),
     "",
+    "Reply with your amount and who it was for:",
+    spentForNames(),
     categoryNeedsReview
-      ? "I am not confident about the category. Reply with: amount | category"
-      : "Reply all if the full amount is yours, or reply with your exact amount. To correct the category, use: amount | category",
+      ? "I am not confident about the category, so add it too: amount tag | category"
+      : "To correct the category, use: amount tag | category",
     categoryNeedsReview
-      ? `Examples: all | Groceries or 12.50 | Groceries\nCategories: ${categoryNames().join(", ")}`
-      : "Examples: all, 12.50, $12.50, 0, or all | Food",
+      ? `Examples: 12 🤡 | Groceries, all ❤️ | Food\nCategories: ${categoryNames().join(", ")}`
+      : "Examples: 12 🤡, all ❤️, 12.50 friends, 0, or 12 😬 | Groceries",
   ].join("\n")
 
   return telegramRequest("sendMessage", { chat_id: config.chatId, text })
+}
+
+export async function sendTelegramMessage(text) {
+  const { chatId } = telegramConfig({ optional: false })
+  return telegramRequest("sendMessage", { chat_id: chatId, text })
 }
 
 export async function getTelegramUpdates() {
@@ -79,4 +88,15 @@ export async function sendTelegramConfirmation(text, replyToMessageId) {
 
 export function configuredTelegramChatId() {
   return String(telegramConfig({ optional: false }).chatId)
+}
+
+export async function sendAutoSavedConfirmation({ merchant, amount, category, spentForLabel: label }) {
+  const config = telegramConfig({ optional: true })
+  if (!config) return null
+  const text = [
+    `Auto-saved: ${merchant} — $${Math.abs(amount).toFixed(2)}`,
+    `${label} · ${category} (learned from your past reviews)`,
+    "Reply with a different amount/tag to correct it, 40 🤞 split if friends owe part, or 0 to remove.",
+  ].join("\n")
+  return telegramRequest("sendMessage", { chat_id: config.chatId, text })
 }

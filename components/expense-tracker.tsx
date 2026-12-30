@@ -23,6 +23,7 @@ import {
 import { SpendingDashboard } from "./spending-dashboard"
 import { useToast } from "@/hooks/use-toast"
 import { addExpense, type ExpensePayload } from "@/lib/expense-api"
+import { SPENT_FOR_OPTIONS, computeBudgetSummary, spentForLabel } from "@/lib/budgets"
 
 interface Expense {
   id: string
@@ -31,6 +32,10 @@ interface Expense {
   merchant: string
   date: Date
   paymentMethod?: string
+  spentFor?: string | null
+  pending?: boolean
+  owedAmount?: number
+  owedStatus?: string | null
   notes?: string
   receiptImageUrl?: string | null
 }
@@ -160,6 +165,35 @@ async function extractReceiptData(image: string | File | Blob): Promise<ScannedD
   }
 }
 
+function SpentForPicker({
+  value,
+  onChange,
+}: {
+  value: string | null
+  onChange: (value: string | null) => void
+}) {
+  return (
+    <div className="flex gap-2">
+      {SPENT_FOR_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          onClick={() => onChange(value === option.value ? null : option.value)}
+          className={cn(
+            "flex-1 py-2 rounded-xl text-sm font-medium transition-all active:scale-95",
+            value === option.value
+              ? "bg-primary text-primary-foreground"
+              : "bg-secondary text-muted-foreground"
+          )}
+          aria-label={`Spent for ${option.value}`}
+        >
+          {option.emoji} {option.value}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function ExpenseTracker() {
   const { toast } = useToast()
   const [activeTab, setActiveTab] = useState<"expenses" | "analytics">("expenses")
@@ -214,6 +248,9 @@ export function ExpenseTracker() {
   const [quickMerchant, setQuickMerchant] = useState("")
   const [quickCategory, setQuickCategory] = useState<string>("Food")
   const [quickPaymentMethod, setQuickPaymentMethod] = useState("Card")
+  const [quickSpentFor, setQuickSpentFor] = useState<string | null>(null)
+  const [spentFor, setSpentFor] = useState<string | null>(null)
+  const [confirmSpentFor, setConfirmSpentFor] = useState<string | null>(null)
   const [isQuickSubmitting, setIsQuickSubmitting] = useState(false)
   const [quickSuccess, setQuickSuccess] = useState(false)
   const quickInputRef = useRef<HTMLInputElement>(null)
@@ -227,6 +264,7 @@ export function ExpenseTracker() {
       return e.date.getMonth() === now.getMonth() && e.date.getFullYear() === now.getFullYear()
     })
     .reduce((sum, e) => sum + e.amount, 0)
+  const budget = computeBudgetSummary(expenses)
 
   // Quick Add handler - ultra-fast expense entry
   const handleQuickAdd = useCallback(async () => {
@@ -244,6 +282,7 @@ export function ExpenseTracker() {
       amount: parsedAmount,
       category: quickCategory,
       paymentMethod: quickPaymentMethod,
+      spentFor: quickSpentFor,
       notes: "",
       receiptImageUrl: null,
     }
@@ -260,6 +299,7 @@ export function ExpenseTracker() {
         merchant: quickMerchant || "Quick Entry",
         date: expenseDate,
         paymentMethod: quickPaymentMethod,
+        spentFor: quickSpentFor,
       }
 
       setExpenses(prev => [newExpense, ...prev])
@@ -279,7 +319,7 @@ export function ExpenseTracker() {
         variant: "destructive",
       })
     }
-  }, [quickAmount, quickCategory, isQuickSubmitting, toast])
+  }, [quickAmount, quickCategory, quickMerchant, quickPaymentMethod, quickSpentFor, isQuickSubmitting, toast])
 
   const handleAddExpense = useCallback(async () => {
     if (!amount || !selectedCategory) return
@@ -293,6 +333,7 @@ export function ExpenseTracker() {
       amount: parseFloat(amount),
       category: selectedCategory,
       paymentMethod: paymentMethod,
+      spentFor: spentFor,
       notes: notes,
       receiptImageUrl: null,
     }
@@ -309,6 +350,7 @@ export function ExpenseTracker() {
         merchant: merchant || "Unknown",
         date: expenseDate,
         paymentMethod: paymentMethod,
+        spentFor: spentFor,
         notes: notes,
         receiptImageUrl: null,
       }
@@ -332,7 +374,7 @@ export function ExpenseTracker() {
         variant: "destructive",
       })
     }
-  }, [amount, selectedCategory, merchant, paymentMethod, notes, toast])
+  }, [amount, selectedCategory, merchant, paymentMethod, spentFor, notes, toast])
 
   const handleDeleteExpense = useCallback((id: string) => {
     setExpenseToDelete(id)
@@ -399,6 +441,7 @@ export function ExpenseTracker() {
       amount: parseFloat(confirmAmount),
       category: confirmCategory,
       paymentMethod: confirmPaymentMethod,
+      spentFor: confirmSpentFor,
       notes: confirmNotes,
       receiptImageUrl: receiptImage,
     }
@@ -415,6 +458,7 @@ export function ExpenseTracker() {
         merchant: confirmMerchant || "Unknown",
         date: expenseDate,
         paymentMethod: confirmPaymentMethod,
+        spentFor: confirmSpentFor,
         notes: confirmNotes,
         receiptImageUrl: receiptImage,
       }
@@ -447,7 +491,7 @@ export function ExpenseTracker() {
         variant: "destructive",
       })
     }
-  }, [confirmAmount, confirmCategory, confirmMerchant, confirmDate, confirmPaymentMethod, confirmNotes, receiptImage, toast])
+  }, [confirmAmount, confirmCategory, confirmMerchant, confirmDate, confirmPaymentMethod, confirmSpentFor, confirmNotes, receiptImage, toast])
 
   const handleCancelScan = useCallback(() => {
     if (receiptImage) {
@@ -571,24 +615,55 @@ export function ExpenseTracker() {
                   </button>
                 </div>
               </form>
+              <SpentForPicker value={quickSpentFor} onChange={setQuickSpentFor} />
               <p className="text-[10px] text-muted-foreground mt-2 text-center">Quick add: fill details, hit enter or add button</p>
             </div>
 
-            {/* Monthly Summary Card */}
+            {/* Monthly Summary + Budget Card */}
             <div className="bg-card rounded-2xl p-5 mb-6 border border-border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">This Month</p>
               <div className="flex items-baseline gap-1">
                 <span className="text-3xl font-bold text-foreground">${monthlyTotal.toFixed(2)}</span>
               </div>
-              <div className="mt-3 flex items-center gap-2">
+              <div className="mt-4 flex items-center justify-between text-sm">
+                <span className="font-medium text-foreground">🤡 Me budget</span>
+                <span className={cn("font-semibold", budget.me.remaining < 0 ? "text-red-500" : "text-foreground")}>
+                  {budget.me.remaining >= 0
+                    ? `$${budget.me.remaining.toFixed(2)} left`
+                    : `$${Math.abs(budget.me.remaining).toFixed(2)} over`}
+                </span>
+              </div>
+              <div className="mt-2 flex items-center gap-2">
                 <div className="h-1.5 flex-1 bg-secondary rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-primary rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min((monthlyTotal / 1000) * 100, 100)}%` }}
+                    className={cn("h-full rounded-full transition-all duration-500", budget.me.remaining < 0 ? "bg-red-500" : "bg-primary")}
+                    style={{ width: `${Math.min(budget.me.percentUsed, 100)}%` }}
                   />
                 </div>
-                <span className="text-xs text-muted-foreground">$1,000</span>
+                <span className="text-xs text-muted-foreground">
+                  ${budget.me.spent.toFixed(2)} / ${budget.me.limit.toFixed(0)}
+                </span>
               </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                {budget.bySpentFor
+                  .filter((entry) => entry.limit === null)
+                  .map((entry) => `${entry.label} $${entry.spent.toFixed(2)}`)
+                  .join(" · ")}
+                {budget.untagged.count > 0
+                  ? ` · Untagged $${budget.untagged.spent.toFixed(2)} (${budget.untagged.count})`
+                  : ""}
+              </p>
+              {budget.owed.count > 0 && (
+                <div className="mt-3 flex items-center justify-between rounded-xl bg-secondary/50 px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">🤞 Owed back to you</span>
+                  <span className="font-semibold text-foreground">
+                    ${budget.owed.total.toFixed(2)}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {" "}· {budget.owed.count} charge{budget.owed.count === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -718,6 +793,12 @@ export function ExpenseTracker() {
                   </div>
                 </div>
 
+                {/* Spent For */}
+                <div className="mb-5">
+                  <label className="text-xs uppercase tracking-wide text-muted-foreground mb-2 block">Spent For</label>
+                  <SpentForPicker value={spentFor} onChange={setSpentFor} />
+                </div>
+
                 {/* Notes */}
                 <div className="mb-5">
                   <label className="text-xs uppercase tracking-wide text-muted-foreground mb-2 block">Notes (optional)</label>
@@ -792,8 +873,14 @@ export function ExpenseTracker() {
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-foreground truncate">{expense.merchant}</p>
                           <p className="text-sm text-muted-foreground">
-                            {expense.category} · {expense.paymentMethod || "Card"} · {formatDate(expense.date)}
+                            {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
                           </p>
+                          {(expense.owedAmount || 0) > 0 && (
+                            <p className={cn("text-xs", expense.owedStatus === "Settled" ? "text-emerald-500" : "text-orange-400")}>
+                              🤞 ${expense.owedAmount!.toFixed(2)}{" "}
+                              {expense.owedStatus === "Settled" ? "paid back" : "owed to you"}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={cn("font-semibold", expense.amount < 0 ? "text-green-500" : "text-foreground")}>
@@ -973,6 +1060,11 @@ export function ExpenseTracker() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs uppercase tracking-wide text-muted-foreground mb-2 block">Spent For</label>
+              <SpentForPicker value={confirmSpentFor} onChange={setConfirmSpentFor} />
             </div>
 
             <div>

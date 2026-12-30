@@ -53,3 +53,20 @@ export function isVenmoFundingDuplicate(transaction, venmoTransactions) {
     return closeInTime && sameAmount
   })
 }
+
+// Pending authorizations are held back entirely: no Notion row and no
+// Telegram prompt until the charge posts. Notifying on pending and again on
+// posted is what produced duplicate alerts for the same charge, and the
+// pending amount can still change (tips, holds) before it settles.
+export function isPendingTransaction(transaction) {
+  return Boolean(transaction?.pending)
+}
+
+// A legacy pending row (created before pending charges were held back) whose
+// transaction has vanished from the feed for weeks was an authorization that
+// never posted; archive it instead of leaving it in Notion forever.
+export function isStalePendingPage({ pending, date, seenInFeed, today, staleAfterDays = 21 }) {
+  if (!pending || seenInFeed || !date || !today) return false
+  const ageMs = Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)
+  return Number.isFinite(ageMs) && ageMs > staleAfterDays * 24 * 60 * 60 * 1000
+}

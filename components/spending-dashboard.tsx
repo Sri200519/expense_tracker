@@ -19,6 +19,7 @@ import {
   Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { computeBudgetSummary, computeMonthlyRecap, spentForLabel } from "@/lib/budgets"
 
 interface Expense {
   id: string
@@ -27,6 +28,10 @@ interface Expense {
   merchant: string
   date: Date
   paymentMethod?: string
+  spentFor?: string | null
+  pending?: boolean
+  owedAmount?: number
+  owedStatus?: string | null
 }
 
 const categoryConfig: Record<string, { icon: typeof Utensils; color: string; barColor: string }> = {
@@ -115,6 +120,8 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
   const sortedPaymentMethods = Object.entries(paymentTotals).sort(([, a], [, b]) => b.total - a.total)
 
   const recentTransactions = validExpenses.slice(0, visibleTransactionCount)
+  const budget = computeBudgetSummary(validExpenses, now)
+  const recap = computeMonthlyRecap(validExpenses, now)
 
   const formatDate = (date: Date) => {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -153,6 +160,111 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
         </div>
       </div>
 
+
+      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+        <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">
+          Budget · day {budget.dayOfMonth} of {budget.daysInMonth}
+        </h2>
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm font-medium text-foreground">🤡 Me</span>
+          <span className={cn("text-sm font-semibold", budget.me.remaining < 0 ? "text-red-500" : "text-foreground")}>
+            {budget.me.remaining >= 0
+              ? `${currency.format(budget.me.remaining)} left`
+              : `${currency.format(Math.abs(budget.me.remaining))} over`}
+          </span>
+        </div>
+        <div className="h-2 bg-secondary rounded-full overflow-hidden mt-2">
+          <div
+            className={cn("h-full rounded-full transition-all duration-500", budget.me.remaining < 0 ? "bg-red-500" : "bg-primary")}
+            style={{ width: `${Math.min(budget.me.percentUsed, 100)}%` }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground mt-2">
+          {currency.format(budget.me.spent)} of {currency.format(budget.me.limit)} ·{" "}
+          {budget.me.remaining >= 0
+            ? `about ${currency.format(budget.me.perDayLeft)}/day for the rest of the month`
+            : "over the monthly limit"}
+        </p>
+
+        <div className="mt-4 space-y-2">
+          {budget.bySpentFor
+            .filter((entry) => entry.limit === null)
+            .map((entry) => (
+              <div key={entry.value} className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">{entry.label} · no limit</span>
+                <span className="font-medium text-foreground">
+                  {currency.format(entry.spent)}
+                  <span className="text-xs text-muted-foreground"> · {entry.count}</span>
+                </span>
+              </div>
+            ))}
+          {budget.owed.count > 0 && (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">🤞 Owed back to you</span>
+              <span className="font-medium text-foreground">
+                {currency.format(budget.owed.total)}
+                <span className="text-xs text-muted-foreground"> · {budget.owed.count}</span>
+              </span>
+            </div>
+          )}
+          {budget.untagged.count > 0 && (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">Untagged</span>
+              <span className="font-medium text-foreground">
+                {currency.format(budget.untagged.spent)}
+                <span className="text-xs text-muted-foreground"> · {budget.untagged.count}</span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {budget.byCategory.some((entry) => entry.recommended !== null) && (
+          <div className="mt-5">
+            <h3 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
+              Recommended category limits
+            </h3>
+            <div className="space-y-3">
+              {budget.byCategory
+                .filter((entry) => entry.recommended !== null)
+                .map((entry) => (
+                  <div key={entry.category}>
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <span className="text-foreground">{entry.category}</span>
+                      <span className="text-muted-foreground">
+                        {currency.format(entry.spent)} / {currency.format(entry.recommended!)}
+                        {entry.remainingVsRecommended !== null && entry.remainingVsRecommended < 0 ? (
+                          <span className="text-red-500"> · over</span>
+                        ) : entry.overPace ? (
+                          <span className="text-orange-400"> · ahead of pace</span>
+                        ) : null}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
+                      <div
+                        className={cn(
+                          "h-full rounded-full",
+                          entry.remainingVsRecommended !== null && entry.remainingVsRecommended < 0
+                            ? "bg-red-500"
+                            : entry.overPace
+                              ? "bg-orange-400"
+                              : "bg-emerald-500",
+                        )}
+                        style={{
+                          width: `${Math.min((entry.spent / Math.max(entry.recommended!, 1)) * 100, 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      avg {currency.format(entry.monthlyAverage ?? 0)}/mo over last{" "}
+                      {entry.monthsConsidered} complete month{entry.monthsConsidered === 1 ? "" : "s"}, target 10% lower
+                    </p>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-2 gap-2 mb-5">
         <div className="bg-card rounded-xl p-3 border border-border">
           <ReceiptText className="w-4 h-4 text-primary mb-2" />
@@ -165,6 +277,69 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Average</p>
           <p className="text-sm font-semibold text-foreground mt-1">{currency.format(averagePurchase)}</p>
           <p className="text-[10px] text-muted-foreground">per charge</p>
+        </div>
+      </div>
+
+      {budget.owed.count > 0 && (
+        <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-xs uppercase tracking-wide text-muted-foreground">
+              🤞 Owed back to you
+            </h2>
+            <span className="text-sm font-semibold text-foreground">
+              {currency.format(budget.owed.total)}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {validExpenses
+              .filter((expense) => expense.owedStatus === "Outstanding" && (expense.owedAmount || 0) > 0)
+              .map((expense) => (
+                <div key={expense.id} className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground truncate">
+                    {expense.merchant} · {formatDate(expense.date)}
+                  </span>
+                  <span className="font-medium text-orange-400 shrink-0 ml-2">
+                    {currency.format(expense.owedAmount || 0)}
+                  </span>
+                </div>
+              ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-3">
+            Settles automatically when a matching Venmo payment lands, or reply "settled" to the charge in Telegram.
+          </p>
+        </div>
+      )}
+
+      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+        <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
+          {recap.monthLabel} recap
+        </h2>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Total spent</span>
+            <span className="font-medium text-foreground">{currency.format(recap.total)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">🤡 Me vs {currency.format(recap.meLimit)}</span>
+            <span className={cn("font-medium", recap.meRemaining < 0 ? "text-red-500" : "text-emerald-500")}>
+              {recap.meRemaining >= 0
+                ? `${currency.format(recap.meRemaining)} under`
+                : `${currency.format(Math.abs(recap.meRemaining))} over`}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Vs category targets</span>
+            <span className="font-medium text-foreground">
+              {recap.netVsTargets >= 0
+                ? `${currency.format(recap.netVsTargets)} under`
+                : `${currency.format(Math.abs(recap.netVsTargets))} over`}
+            </span>
+          </div>
+          {recap.sweepSuggestion > 0 && (
+            <p className="text-xs text-muted-foreground pt-1">
+              💰 Savings sweep suggestion: move ${recap.sweepSuggestion} to savings.
+            </p>
+          )}
         </div>
       </div>
 
@@ -280,7 +455,12 @@ export function SpendingDashboard({ expenses }: SpendingDashboardProps) {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{expense.merchant}</p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {expense.category} · {expense.paymentMethod || "Card"} · {formatDate(expense.date)}
+                      {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
+                      {(expense.owedAmount || 0) > 0
+                        ? expense.owedStatus === "Settled"
+                          ? ` · 🤞 ${currency.format(expense.owedAmount!)} paid back`
+                          : ` · 🤞 ${currency.format(expense.owedAmount!)} owed`
+                        : ""}
                     </p>
                   </div>
                   <span className="text-sm font-semibold text-foreground">

@@ -5,7 +5,7 @@ export async function POST(request: Request) {
     const body = await request.json()
 
     // Validate required fields
-    const { date, merchant, amount, category, paymentMethod, notes, receiptImageUrl } = body
+    const { date, merchant, amount, category, paymentMethod, spentFor, notes, receiptImageUrl } = body
 
     if (!date || !merchant || amount === undefined || !category) {
       return NextResponse.json(
@@ -32,6 +32,21 @@ export async function POST(request: Request) {
       "Total Amount": { number: amount },
       "Category": { select: { name: category } },
       "Payment Method": { select: { name: paymentMethod || "Card" } },
+    }
+
+    if (spentFor) {
+      // The "Spent For" column is created by the automation; only send it
+      // once it exists so manual adds keep working before the first sync.
+      try {
+        const database: any = await notion.databases.retrieve({
+          database_id: process.env.NOTION_DATABASE_ID,
+        })
+        if (database.properties?.["Spent For"]) {
+          properties["Spent For"] = { select: { name: spentFor } }
+        }
+      } catch {
+        // Tagging is best-effort; never block adding the expense.
+      }
     }
 
     if (notes) {

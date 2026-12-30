@@ -73,6 +73,10 @@ export async function GET() {
       const amount = properties["Total Amount"]?.number
       const category = properties["Category"]?.select?.name || "Other"
       const paymentMethod = properties["Payment Method"]?.select?.name || "Card"
+      const spentFor = properties["Spent For"]?.select?.name || null
+      const pending = Boolean(properties["Pending"]?.checkbox)
+      const owedAmount = properties["Owed Amount"]?.number || 0
+      const owedStatus = properties["Owed Status"]?.select?.name || null
 
       return {
         id: page.id,
@@ -81,6 +85,10 @@ export async function GET() {
         amount,
         category,
         paymentMethod,
+        spentFor,
+        pending,
+        owedAmount,
+        owedStatus,
       }
     })
 

@@ -107,3 +107,22 @@ test("removes a card-side Venmo funding duplicate", () => {
     false,
   )
 })
+
+import { isPendingTransaction, isStalePendingPage } from "../lib/transaction-filter.mjs"
+
+test("holds pending charges back until they post", () => {
+  assert.equal(isPendingTransaction({ pending: true }), true)
+  assert.equal(isPendingTransaction({ pending: false }), false)
+  assert.equal(isPendingTransaction({}), false)
+})
+
+test("archives only legacy pending rows that vanished from the feed", () => {
+  const base = { pending: true, date: "2026-12-01", today: "2026-12-29" }
+  assert.equal(isStalePendingPage({ ...base, seenInFeed: false }), true)
+  assert.equal(isStalePendingPage({ ...base, seenInFeed: true }), false)
+  assert.equal(isStalePendingPage({ ...base, pending: false, seenInFeed: false }), false)
+  assert.equal(
+    isStalePendingPage({ pending: true, date: "2026-12-25", today: "2026-12-29", seenInFeed: false }),
+    false,
+  )
+})

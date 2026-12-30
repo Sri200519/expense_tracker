@@ -5,6 +5,8 @@ import {
   createExpense,
   ensureExpenseSchema,
   listPlaidExpenses,
+  listTelegramExpenses,
+  markAutoSaved,
   markNotification,
   markNotificationMissing,
   pageCheckbox,
@@ -12,14 +14,20 @@ import {
   pageSelect,
   pageText,
   plaidTransactionId,
+  settleOwed,
   transactionProperties,
   updateExpense,
 } from "./lib/notion.mjs"
+import { buildLearnedRules, learnedRuleFor } from "./lib/learned-rules.mjs"
+import { matchOwedSettlement } from "./lib/owed.mjs"
+import { spentForLabel } from "./lib/spent-for.mjs"
 import { fetchTransactions } from "./lib/plaid.mjs"
-import { sendTransactionReview } from "./lib/telegram.mjs"
+import { sendAutoSavedConfirmation, sendTelegramMessage, sendTransactionReview } from "./lib/telegram.mjs"
 import {
   isAllowedAmexCardholder,
   isOnOrAfterImportDate,
+  isPendingTransaction,
+  isStalePendingPage,
   isVenmoFundingDuplicate,
   shouldIncludeTransaction,
 } from "./lib/transaction-filter.mjs"
@@ -58,7 +66,8 @@ function differs(page, transaction, itemLabel) {
   )
 }
 
-async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNeedsReview) {
+async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNeedsReview, learnedRule = null) {
+  if (isPendingTransaction(transaction)) return false
   if (pageCheckbox(page.properties?.Excluded)) return false
   const existingMessageId = pageNumber(page.properties?.["Telegram Message ID"])
   if (existingMessageId) return false
@@ -78,8 +87,9 @@ async function notifyIfNeeded(page, transaction, itemLabel, category, categoryNe
     date: transaction.date,
     category,
     categoryNeedsReview,
-    pending: Boolean(transaction.pending),
-    postedFromPending: Boolean(transaction.pending_transaction_id),
+    learnedLabel: learnedRule
+      ? `${spentForLabel(learnedRule.spentFor)} · ${learnedRule.category}`
+      : null,
   })
   await markNotification(page.id, message.message_id)
   await sleep(WRITE_DELAY_MS)
@@ -113,7 +123,25 @@ async function main() {
     notified: 0,
     unchanged: 0,
     skippedCardholder: 0,
+    skippedPending: 0,
+    archivedStalePending: 0,
+    autoSaved: 0,
+    settledOwed: 0,
   }
+  const seenTransactionIds = new Set()
+
+  const learnedRules = buildLearnedRules(
+    existingPages
+      .filter((page) => pageSelect(page.properties?.["Review Status"]) === "Reviewed")
+      .map((page) => ({
+        merchant: pageText(page.properties?.Merchant),
+        category: pageSelect(page.properties?.Category),
+        spentFor: pageSelect(page.properties?.["Spent For"]) || null,
+        amount: pageNumber(page.properties?.["Total Amount"]),
+        statementAmount: pageNumber(page.properties?.["Statement Amount"]),
+      })),
+  )
+  if (learnedRules.size) console.log(`Learned rules for ${learnedRules.size} merchant(s)`)
 
   const itemResults = []
   for (const item of items) {
@@ -136,6 +164,7 @@ async function main() {
     const itemImportStartDate = item.label === "American Express" ? amexImportStartDate : importStartDate
 
     for (const transaction of transactions) {
+      seenTransactionIds.add(transaction.transaction_id)
       if (!isOnOrAfterImportDate(transaction, itemImportStartDate)) continue
       if (!isAllowedAmexCardholder(transaction, item.label, process.env.AMEX_ALLOWED_ACCOUNT_OWNER)) {
         summary.skippedCardholder += 1
@@ -143,22 +172,45 @@ async function main() {
       }
       if (!shouldIncludeTransaction(transaction, item.label)) continue
       if (item.label !== "Venmo" && isVenmoFundingDuplicate(transaction, venmoTransactions)) continue
+      // Wait until the charge posts: pending authorizations get no Notion
+      // row and no Telegram prompt, so the same charge is never announced
+      // twice (once pending, once posted).
+      if (isPendingTransaction(transaction)) {
+        summary.skippedPending += 1
+        continue
+      }
 
-      let inheritedExclusion = false
+      // Legacy pending rows (from before pending charges were held back) may
+      // already have a Telegram prompt and even a review. Carry both over to
+      // the posted row so posting does not trigger a second prompt or lose
+      // the amount/category/tag already supplied.
+      let inherited = null
       if (transaction.pending_transaction_id) {
         const pendingPage = pagesByTransactionId.get(transaction.pending_transaction_id)
         if (pendingPage && !pendingPage.archived) {
-          inheritedExclusion = pageCheckbox(pendingPage.properties?.Excluded)
+          const pendingProps = pendingPage.properties || {}
+          inherited = {
+            excluded: pageCheckbox(pendingProps.Excluded),
+            telegramMessageId: pageNumber(pendingProps["Telegram Message ID"]),
+            reviewed: pageSelect(pendingProps["Review Status"]) === "Reviewed",
+            amount: pageNumber(pendingProps["Total Amount"]),
+            category: pageSelect(pendingProps.Category) || null,
+            spentFor: pageSelect(pendingProps["Spent For"]) || null,
+          }
           await archiveExpense(pendingPage.id)
           pendingPage.archived = true
           summary.archivedPending += 1
           await sleep(WRITE_DELAY_MS)
         }
       }
+      const inheritedExclusion = Boolean(inherited?.excluded)
 
       const categoryDecision = categorizeTransactionDecision(transaction)
       const { category, needsReview: categoryNeedsReview } = categoryDecision
       let page = pagesByTransactionId.get(transaction.transaction_id)
+      const merchantName = transaction.merchant_name || transaction.name || "Unknown"
+      const learnedRule = !page && !inherited ? learnedRuleFor(learnedRules, merchantName) : null
+      const autoSave = Boolean(learnedRule?.autoApply)
 
       if (!page) {
         page = await createExpense({
@@ -166,17 +218,30 @@ async function main() {
             transaction,
             account: accountsById.get(transaction.account_id),
             itemLabel: item.label,
-            category,
-            categoryNeedsReview,
+            category:
+              inherited?.reviewed && inherited.category
+                ? inherited.category
+                : learnedRule?.category || category,
+            categoryNeedsReview: inherited?.reviewed || learnedRule ? false : categoryNeedsReview,
             excluded: inheritedExclusion,
+            spentFor: inherited?.spentFor || learnedRule?.spentFor || null,
+            personalAmount: inherited?.reviewed
+              ? inherited.amount
+              : autoSave
+                ? transaction.amount
+                : null,
           }),
+          ...(inherited?.telegramMessageId
+            ? { "Telegram Message ID": { number: inherited.telegramMessageId } }
+            : {}),
           "Review Status": {
             select: {
-              name: inheritedExclusion
-                ? "Reviewed"
-                : telegramConfig({ optional: true })
-                  ? "Awaiting reply"
-                  : "Notification not sent",
+              name:
+                inheritedExclusion || inherited?.reviewed || autoSave
+                  ? "Reviewed"
+                  : telegramConfig({ optional: true })
+                    ? "Awaiting reply"
+                    : "Notification not sent",
             },
           },
         })
@@ -208,10 +273,94 @@ async function main() {
       }
 
       try {
-        if (await notifyIfNeeded(page, transaction, item.label, category, categoryNeedsReview)) summary.notified += 1
+        if (autoSave && !pageNumber(page.properties?.["Telegram Message ID"])) {
+          const confirmation = await sendAutoSavedConfirmation({
+            merchant: merchantName,
+            amount: transaction.amount,
+            category: learnedRule.category,
+            spentForLabel: spentForLabel(learnedRule.spentFor),
+          })
+          if (confirmation?.message_id) {
+            await markAutoSaved(page.id, confirmation.message_id)
+            await sleep(WRITE_DELAY_MS)
+          }
+          summary.autoSaved += 1
+        } else if (
+          await notifyIfNeeded(
+            page,
+            transaction,
+            item.label,
+            learnedRule?.category || category,
+            learnedRule ? false : categoryNeedsReview,
+            learnedRule,
+          )
+        ) {
+          summary.notified += 1
+        }
       } catch (error) {
         console.warn(`Notification failed for ${transaction.transaction_id}: ${error.message}`)
       }
+    }
+  }
+
+  // Incoming Venmo payments settle outstanding who-owes-you entries.
+  const incomingVenmo = itemResults
+    .filter(({ item }) => item.label === "Venmo")
+    .flatMap(({ transactions }) => transactions)
+    .filter((transaction) => Number(transaction.amount) < 0 && transaction.date >= importStartDate)
+  if (incomingVenmo.length) {
+    const telegramPages = await listTelegramExpenses()
+    const outstanding = telegramPages
+      .filter(
+        (page) =>
+          pageSelect(page.properties?.["Owed Status"]) === "Outstanding" &&
+          (pageNumber(page.properties?.["Owed Amount"]) || 0) > 0,
+      )
+      .map((page) => ({
+        id: page.id,
+        owedAmount: pageNumber(page.properties?.["Owed Amount"]),
+        date: page.properties?.Date?.date?.start || "",
+        merchant: pageText(page.properties?.Merchant),
+        notes: pageText(page.properties?.Notes),
+      }))
+    for (const payment of incomingVenmo) {
+      const match = matchOwedSettlement(outstanding, {
+        amount: Math.abs(Number(payment.amount)),
+        date: payment.date,
+        name: payment.name,
+      })
+      if (!match) continue
+      await settleOwed(
+        match.id,
+        match.notes,
+        `Owed $${match.owedAmount.toFixed(2)} settled by Venmo payment ${payment.name || ""} on ${payment.date}.`.trim(),
+      )
+      outstanding.splice(outstanding.indexOf(match), 1)
+      summary.settledOwed += 1
+      await sleep(WRITE_DELAY_MS)
+      if (telegramConfig({ optional: true })) {
+        await sendTelegramMessage(
+          `🤞 Settled: $${match.owedAmount.toFixed(2)} owed on ${match.merchant} was paid back via Venmo.`,
+        ).catch((error) => console.warn(`Settlement notice failed: ${error.message}`))
+      }
+    }
+  }
+
+  for (const page of pagesByTransactionId.values()) {
+    if (page.archived) continue
+    const transactionId = plaidTransactionId(page)
+    if (
+      isStalePendingPage({
+        pending: pageCheckbox(page.properties?.Pending),
+        date: page.properties?.Date?.date?.start,
+        seenInFeed: seenTransactionIds.has(transactionId),
+        today: endDate,
+      })
+    ) {
+      await archiveExpense(page.id)
+      page.archived = true
+      summary.archivedStalePending += 1
+      await sleep(WRITE_DELAY_MS)
     }
   }
 

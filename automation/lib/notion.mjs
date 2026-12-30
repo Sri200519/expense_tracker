@@ -1,4 +1,5 @@
 import { notionConfig } from "./config.mjs"
+import { SPENT_FOR_OPTIONS } from "./spent-for.mjs"
 
 const NOTION_VERSION = "2022-06-28"
 
@@ -61,9 +62,41 @@ export async function ensureExpenseSchema() {
     }
   }
   if (!existing["Telegram Message ID"]) additions["Telegram Message ID"] = { number: {} }
+  if (!existing["Telegram User Message ID"]) additions["Telegram User Message ID"] = { number: {} }
+  if (!existing["Owed Amount"]) additions["Owed Amount"] = { number: { format: "dollar" } }
+  if (!existing["Owed Status"]) {
+    additions["Owed Status"] = {
+      select: {
+        options: [
+          { name: "Outstanding", color: "yellow" },
+          { name: "Settled", color: "green" },
+        ],
+      },
+    }
+  }
+  const spentForOptions = existing["Spent For"]?.select?.options || []
+  const missingSpentFor = SPENT_FOR_OPTIONS.filter(
+    (option) => !spentForOptions.some((existingOption) => existingOption.name === option.value),
+  )
+  if (!existing["Spent For"]) {
+    additions["Spent For"] = {
+      select: {
+        options: SPENT_FOR_OPTIONS.map((option) => ({ name: option.value, color: "default" })),
+      },
+    }
+  } else if (missingSpentFor.length > 0) {
+    additions["Spent For"] = {
+      select: {
+        options: [
+          ...spentForOptions.map(({ name, color }) => ({ name, color })),
+          ...missingSpentFor.map((option) => ({ name: option.value, color: "default" })),
+        ],
+      },
+    }
+  }
 
   const paymentOptions = existing["Payment Method"]?.select?.options || []
-  const missingPaymentOptions = ["Capital One", "American Express", "Venmo"].filter(
+  const missingPaymentOptions = ["Capital One", "American Express", "Venmo", "Card", "Cash"].filter(
     (name) => !paymentOptions.some((option) => option.name === name),
   )
   if (existing["Payment Method"] && missingPaymentOptions.length > 0) {
@@ -123,6 +156,71 @@ export async function listPlaidExpenses() {
   return pages
 }
 
+// Every page reachable from Telegram: Plaid review prompts plus manual
+// cash expenses added by messaging the bot. Used to match replies and to
+// make cash entry idempotent across hourly runs.
+export async function listTelegramExpenses() {
+  const { databaseId } = notionConfig()
+  const pages = []
+  let cursor
+
+  do {
+    const body = {
+      page_size: 100,
+      filter: {
+        or: [
+          { property: "Telegram Message ID", number: { is_not_empty: true } },
+          { property: "Telegram User Message ID", number: { is_not_empty: true } },
+        ],
+      },
+    }
+    if (cursor) body.start_cursor = cursor
+
+    const data = await notionRequest(`/databases/${databaseId}/query`, { method: "POST", body })
+    pages.push(...data.results)
+    cursor = data.has_more ? data.next_cursor : undefined
+  } while (cursor)
+
+  return pages
+}
+
+// Every expense that counts toward a budget: reviewed/manual amounts only,
+// never excluded rows and never charges that are still pending.
+export async function listBudgetExpenses() {
+  const { databaseId } = notionConfig()
+  const pages = []
+  let cursor
+
+  do {
+    const body = {
+      page_size: 100,
+      filter: {
+        and: [
+          { property: "Excluded", checkbox: { equals: false } },
+          { property: "Pending", checkbox: { equals: false } },
+          { property: "Total Amount", number: { greater_than: 0 } },
+        ],
+      },
+    }
+    if (cursor) body.start_cursor = cursor
+
+    const data = await notionRequest(`/databases/${databaseId}/query`, { method: "POST", body })
+    pages.push(...data.results)
+    cursor = data.has_more ? data.next_cursor : undefined
+  } while (cursor)
+
+  return pages.map((page) => ({
+    id: page.id,
+    amount: pageNumber(page.properties?.["Total Amount"]) || 0,
+    date: page.properties?.Date?.date?.start || "",
+    category: pageSelect(page.properties?.Category) || "Other",
+    spentFor: pageSelect(page.properties?.["Spent For"]) || null,
+    merchant: pageText(page.properties?.Merchant),
+    owedAmount: pageNumber(page.properties?.["Owed Amount"]) || 0,
+    owedStatus: pageSelect(page.properties?.["Owed Status"]) || null,
+  }))
+}
+
 export function pageText(property) {
   if (!property) return ""
   const values = property.rich_text || property.title || []
@@ -162,6 +260,8 @@ export function transactionProperties({
   excluded = false,
   preservePersonalAmount = false,
   includeNotes = true,
+  spentFor = null,
+  personalAmount = null,
 }) {
   const merchant = transaction.merchant_name || transaction.name || "Unknown"
   const pfc = transaction.personal_finance_category
@@ -191,7 +291,10 @@ export function transactionProperties({
     "Auto-Detected": { checkbox: true },
   }
 
-  if (!preservePersonalAmount) properties["Total Amount"] = { number: excluded ? 0 : null }
+  if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
+  if (!preservePersonalAmount) {
+    properties["Total Amount"] = { number: excluded ? 0 : personalAmount }
+  }
   if (includeNotes && notes) properties.Notes = richText(notes)
   return properties
 }
@@ -225,9 +328,10 @@ export async function markNotificationMissing(pageId) {
   })
 }
 
-export async function applyPersonalReview(pageId, amount, category, existingNotes) {
+export async function applyPersonalReview(pageId, amount, category, existingNotes, spentFor = null, owed = null) {
   const categoryLine = category ? ` | Category confirmed: ${category}` : ""
-  const reviewLine = `Your share confirmed from Telegram: $${amount.toFixed(2)}${categoryLine}`
+  const spentForLine = spentFor ? ` | Spent for: ${spentFor}` : ""
+  const reviewLine = `Your share confirmed from Telegram: $${amount.toFixed(2)}${categoryLine}${spentForLine}`
   const notes = existingNotes ? `${existingNotes}\n${reviewLine}` : reviewLine
   const properties = {
     "Total Amount": { number: amount },
@@ -237,6 +341,12 @@ export async function applyPersonalReview(pageId, amount, category, existingNote
     Notes: richText(notes),
   }
   if (category) properties.Category = { select: { name: category } }
+  if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
+  if (owed) {
+    properties["Owed Amount"] = { number: owed.owedAmount }
+    properties["Owed Status"] =
+      owed.owedAmount > 0 ? { select: { name: "Outstanding" } } : { select: null }
+  }
   return updateExpense(pageId, properties)
 }
 
@@ -248,6 +358,51 @@ export async function excludeExpense(pageId, existingNotes) {
     "Review Status": { select: { name: "Reviewed" } },
     "Category Needs Review": { checkbox: false },
     Excluded: { checkbox: true },
+    Notes: richText(notes),
+  })
+}
+
+export async function markAutoSaved(pageId, messageId) {
+  return updateExpense(pageId, {
+    "Telegram Message ID": { number: messageId },
+    "Review Status": { select: { name: "Reviewed" } },
+  })
+}
+
+export async function createManualExpense({
+  date,
+  merchant,
+  amount,
+  category,
+  spentFor,
+  owed,
+  telegramUserMessageId,
+}) {
+  const properties = {
+    Date: { date: { start: date } },
+    Merchant: title(merchant),
+    "Total Amount": { number: amount },
+    Category: { select: { name: category } },
+    "Payment Method": { select: { name: "Cash" } },
+    Source: { select: { name: "Manual" } },
+    Pending: { checkbox: false },
+    Excluded: { checkbox: false },
+    "Review Status": { select: { name: "Reviewed" } },
+    "Telegram User Message ID": { number: telegramUserMessageId },
+    Notes: richText("Added from Telegram cash entry."),
+  }
+  if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
+  if (owed?.owedAmount > 0) {
+    properties["Owed Amount"] = { number: owed.owedAmount }
+    properties["Owed Status"] = { select: { name: "Outstanding" } }
+  }
+  return createExpense(properties)
+}
+
+export async function settleOwed(pageId, existingNotes, settlementLine) {
+  const notes = existingNotes ? `${existingNotes}\n${settlementLine}` : settlementLine
+  return updateExpense(pageId, {
+    "Owed Status": { select: { name: "Settled" } },
     Notes: richText(notes),
   })
 }

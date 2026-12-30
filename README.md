@@ -9,17 +9,24 @@ The recurring jobs run in GitHub Actions. Your computer does not need to stay on
 - Pulls a rolling 45-day window once per day, but never imports anything before the configured `PLAID_IMPORT_START_DATE`.
 - Uses a separate Amex history boundary and, when configured, imports only transactions whose Plaid `account_owner` matches the intended Amex cardholder.
 - Uses Plaid's stable transaction ID to upsert rows, so reruns do not create duplicates.
-- Replaces matched pending transactions with their posted versions and sends an **Expense posted** Telegram notice.
+- Holds pending authorizations back entirely — no Notion row and no Telegram prompt until the charge posts, so the same charge is never announced twice. Legacy pending rows carry their Telegram prompt/review over to the posted row instead of re-notifying, and pending rows that vanish from the feed for over three weeks are archived.
 - Excludes card payments and ordinary transfers to prevent double-counting.
 - Uses your Telegram reply as the final net amount. Refunds, credits, incoming Venmo payments, and transfers are not imported as separate expenses.
 - Deduplicates a matching `VENMO` charge on Capital One or American Express when the same payment is present in the connected Venmo feed.
 - Keeps the original bank amount internally for matching and `all`, but hides it from the default Notion view. `Total Amount` stays blank until your Telegram reply and then stores exactly what you replied.
 - Stores American Express and Capital One under the `Card` payment method while retaining the issuer in `Plaid Item`; Venmo remains `Venmo`.
 - Maps Plaid personal-finance categories into the app's existing categories.
-- Sends each new transaction to Telegram. Reply directly with `all` for the full bank amount, use `12.50` or `$12.50` for the exact `Total Amount`, or reply `0` to hide the row permanently.
-- Shows the suggested Notion category. Correct it with a reply such as `12.50 | Groceries`.
+- Sends each new posted transaction to Telegram. Reply with your amount plus who it was for — the emoji or word works anywhere in the message: `12 🤡` (Me), `all ❤️` (Anvi), `12.50 friends` (🤞 Friends), `12 😬` (Necessities). `all` alone means the full bank amount, `12.50` an exact amount, `0` hides the row permanently, and replying with just an emoji tags a charge whose amount is already saved. The tag is stored in Notion's `Spent For` column, separate from `Category`.
+- Shows the suggested Notion category. Correct it with a reply such as `12 😬 | Groceries` (tag and category can be in any order, e.g. `12 | Groceries 😬`).
 - Requires an amount-and-category reply when Plaid's category is missing or low-confidence; `all | Groceries` accepts the full amount and supplies the category.
 - Processes Telegram replies hourly in GitHub Actions and updates the matching Notion row.
+- Budgets (`budgets.config.json`, shared by the app and automation): 🤡 Me has a **$30/month** limit; ❤️ Anvi, 🤞 Friends, and 😬 Necessities are tracked with no limit. Untagged spending is reported separately so it can be tagged by replying to the original charge.
+- Recommends a monthly limit for each expense category (Food, Paraphernalia, ...) at 10% below its average over the last three complete months, rounded down to a clean number, and flags categories ahead of pace for the day of the month. Categories with no history yet are tracked until a recommendation is possible.
+- Learns merchant rules from your reviews: after the same merchant is reviewed the same way twice, the category/tag are pre-filled; if you always kept the full amount, the charge is auto-saved and you get a confirmation you can still reply to and correct (or `0` to remove).
+- Cash expenses: message the bot directly, no reply needed — `12 🤡 cash coffee`, `cash 12.50 😬 groceries`, `40 🤞 cash dinner split`. Stored as Cash/Manual in Notion; reply to the confirmation to correct.
+- Who-owes-you ledger: add `split` to a reply and the amount becomes the total — `40 🤞 split` saves your $20 share and tracks $20 owed back; `40 🤞 split 4` splits four ways; `40 🤞 owes 15` tracks $15 owed. A matching incoming Venmo payment settles it automatically (with a Telegram notice), or reply `settled` to the charge. Outstanding owed shows in the daily reminder and on the website (home screen, Analytics list, and per-transaction badges).
+- Month-end recap on the 1st at 9:00 AM America/New_York (`Monthly budget recap` workflow): totals, 🤡 vs the $30 limit, category targets, top merchants, outstanding owed, and a savings-sweep suggestion for whatever came in under target. The same recap card is in Analytics.
+- Sends a daily Telegram budget reminder at 9:00 AM America/New_York (`Daily budget reminder` workflow): how much of the 🤡 budget is left, the unlimited tags' totals, untagged spending, and category targets. The app shows the same budget on the home screen and in Analytics.
 - Keeps a hidden `Excluded` marker for zero replies so a later daily sync cannot recreate the removed expense.
 
 ## One-time setup
@@ -73,9 +80,9 @@ Plaid does not always populate `account_owner` for credit-card transactions. Whe
 
 ### 5. Run once and verify
 
-Open **Actions → Daily expense sync → Run workflow**. Capital One and Venmo import on or after October 12, 2026; Amex imports on or after October 5, 2026 and applies the configured cardholder filter. New expenses produce Telegram review prompts. After you reply, **Process transaction review replies** applies the amount on its next hourly run; it can also be run manually. For a category correction, use `amount | category`, such as `5 | Groceries`. Valid categories are Food, Shopping, School, Transport, Entertainment, Paraphernalia, Groceries, and Other.
+Open **Actions → Daily expense sync → Run workflow**. Capital One and Venmo import on or after October 12, 2026; Amex imports on or after October 5, 2026 and applies the configured cardholder filter. New posted expenses produce Telegram review prompts (pending charges wait until they post). After you reply, **Process transaction review replies** applies the amount and tag on its next hourly run; it can also be run manually. Reply `12 🤡` for $12 spent on yourself — the emoji works anywhere — and add a category correction as `12 😬 | Groceries`. **Daily budget reminder** can also be run manually from Actions to preview the 9 AM message. Valid categories are Food, Shopping, School, Transport, Entertainment, Paraphernalia, Groceries, and Other.
 
-The daily schedule is 8:00 PM America/New_York. GitHub may delay scheduled jobs during periods of high load.
+The expense sync runs at 8:00 PM and the budget reminder at 9:00 AM, both America/New_York. GitHub may delay scheduled jobs during periods of high load. To change the $30 🤡 limit or the recommendation settings, edit `budgets.config.json` — the app and automation both read it.
 
 ## Local verification (optional)
 
