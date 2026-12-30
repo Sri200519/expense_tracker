@@ -44,7 +44,7 @@ export async function ensureExpenseSchema() {
   if (!existing["Plaid Item"]) additions["Plaid Item"] = { rich_text: {} }
   if (!existing.Source) {
     additions.Source = {
-      select: { options: [{ name: "Plaid", color: "blue" }, { name: "Manual", color: "gray" }, { name: "Wishlist", color: "purple" }, { name: "Refund", color: "green" }, { name: "DatePlan", color: "pink" }] },
+      select: { options: [{ name: "Plaid", color: "blue" }, { name: "Manual", color: "gray" }, { name: "Wishlist", color: "purple" }, { name: "Refund", color: "green" }, { name: "DatePlan", color: "pink" }, { name: "ReminderLog", color: "gray" }] },
     }
   }
   if (!existing.Pending) additions.Pending = { checkbox: {} }
@@ -62,7 +62,7 @@ export async function ensureExpenseSchema() {
     }
   }
   const sourceOptions = existing.Source?.select?.options || []
-  const missingSources = ["Wishlist", "Refund", "DatePlan"].filter(
+  const missingSources = ["Wishlist", "Refund", "DatePlan", "ReminderLog"].filter(
     (name) => !sourceOptions.some((option) => option.name === name),
   )
   if (existing.Source && missingSources.length > 0) {
@@ -476,4 +476,46 @@ export async function createTrackingExpense({ source, date, merchant, amount, ca
   }
   if (spentFor) properties["Spent For"] = { select: { name: spentFor } }
   return createExpense(properties)
+}
+
+// Send-once markers so backup cron times never double-send a reminder.
+export async function getReminderMarker(key) {
+  const { databaseId } = notionConfig()
+  const data = await notionRequest(`/databases/${databaseId}/query`, {
+    method: "POST",
+    body: {
+      page_size: 10,
+      filter: {
+        and: [
+          { property: "Source", select: { equals: "ReminderLog" } },
+          { property: "Merchant", title: { equals: key } },
+        ],
+      },
+    },
+  })
+  const page = data.results?.[0]
+  if (!page) return null
+  return { id: page.id, value: pageText(page.properties?.Notes) }
+}
+
+export async function setReminderMarker(key, value, date) {
+  const existing = await getReminderMarker(key)
+  if (existing) {
+    return updateExpense(existing.id, {
+      Notes: richText(value),
+      Date: { date: { start: date } },
+    })
+  }
+  return createExpense({
+    Date: { date: { start: date } },
+    Merchant: title(key),
+    "Total Amount": { number: 0 },
+    Category: { select: { name: "Other" } },
+    "Payment Method": { select: { name: "Cash" } },
+    Source: { select: { name: "ReminderLog" } },
+    Pending: { checkbox: false },
+    Excluded: { checkbox: true },
+    "Review Status": { select: { name: "Reviewed" } },
+    Notes: richText(value),
+  })
 }

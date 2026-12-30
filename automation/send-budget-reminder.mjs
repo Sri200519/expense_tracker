@@ -6,7 +6,7 @@ import {
   formatBudgetReminder,
   formatWeeklyDigest,
 } from "./lib/budgets.mjs"
-import { ensureExpenseSchema, listBudgetExpenses, listTrackingExpenses } from "./lib/notion.mjs"
+import { ensureExpenseSchema, getReminderMarker, listBudgetExpenses, listTrackingExpenses, setReminderMarker } from "./lib/notion.mjs"
 import { sendTelegramMessage } from "./lib/telegram.mjs"
 import { daysBetween, trackingStatus } from "./lib/tracking.mjs"
 
@@ -94,7 +94,15 @@ async function main() {
     console.log(message)
     return
   }
+  // Backup cron times exist because GitHub sometimes drops a schedule;
+  // this marker keeps it to one reminder per day. FORCE_SEND=1 overrides.
+  const marker = await getReminderMarker("daily-budget-reminder")
+  if (marker?.value === today && process.env.FORCE_SEND !== "1") {
+    console.log(`Budget reminder already sent today (${today}); skipping duplicate schedule.`)
+    return
+  }
   await sendTelegramMessage(message)
+  await setReminderMarker("daily-budget-reminder", today, today)
   console.log(
     `Budget reminder sent: Me $${summary.me.spent} of $${summary.me.limit}, ` +
       `$${summary.me.remaining} left, ${summary.untagged.count} untagged` +

@@ -1,5 +1,5 @@
 import { computeAnviSummary, computeMonthlyRecap, formatAnviSummary, formatMonthlyRecap } from "./lib/budgets.mjs"
-import { ensureExpenseSchema, listBudgetExpenses } from "./lib/notion.mjs"
+import { ensureExpenseSchema, getReminderMarker, listBudgetExpenses, setReminderMarker } from "./lib/notion.mjs"
 import { sendTelegramMessage } from "./lib/telegram.mjs"
 
 function todayString() {
@@ -26,7 +26,13 @@ async function main() {
     console.log(message)
     return
   }
+  const marker = await getReminderMarker("monthly-recap")
+  if (marker?.value === recap.month && process.env.FORCE_SEND !== "1") {
+    console.log(`Monthly recap for ${recap.month} already sent; skipping duplicate schedule.`)
+    return
+  }
   await sendTelegramMessage(message)
+  await setReminderMarker("monthly-recap", recap.month, today)
   console.log(`Monthly recap sent for ${recap.month}: sweep suggestion $${recap.sweepSuggestion}`)
 }
 
