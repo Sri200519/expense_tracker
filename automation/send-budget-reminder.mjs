@@ -92,7 +92,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // cron from sending the queue twice in one week. --queue forces it any day.
 async function resendAwaitingQueue(today) {
   const marker = await getReminderMarker("weekly-awaiting-queue")
-  if (marker?.value === today && process.env.FORCE_SEND !== "1") {
+  const manualRun = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
+  if (marker?.value === today && process.env.FORCE_SEND !== "1" && !manualRun) {
     console.log(`Weekly awaiting queue already sent today (${today}); skipping.`)
     return
   }
