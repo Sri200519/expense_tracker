@@ -153,6 +153,12 @@ async function main() {
     sections.push(formatAnviSummary(computeAnviSummary(expenses, today)))
   }
 
+  // Queue runs Sundays, on --queue, or when the workflow is run manually
+  // from GitHub Actions (workflow_dispatch).
+  const queueDue =
+    isSunday ||
+    process.argv.includes("--queue") ||
+    process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
   const message = sections.join("\n\n")
   if (process.argv.includes("--dry-run")) {
     console.log(message)
@@ -163,12 +169,12 @@ async function main() {
   const marker = await getReminderMarker("daily-budget-reminder")
   if (marker?.value === today && process.env.FORCE_SEND !== "1") {
     console.log(`Budget reminder already sent today (${today}); skipping duplicate schedule.`)
-    if (isSunday || process.argv.includes("--queue")) await resendAwaitingQueue(today)
+    if (queueDue) await resendAwaitingQueue(today)
     return
   }
   await sendTelegramMessage(message)
   await setReminderMarker("daily-budget-reminder", today, today)
-  if (isSunday || process.argv.includes("--queue")) {
+  if (queueDue) {
     await resendAwaitingQueue(today)
   }
   console.log(
