@@ -6,8 +6,22 @@ import {
   formatBudgetReminder,
   formatWeeklyDigest,
 } from "./lib/budgets.mjs"
-import { ensureExpenseSchema, getReminderMarker, listBudgetExpenses, listTrackingExpenses, setReminderMarker } from "./lib/notion.mjs"
-import { sendTelegramMessage } from "./lib/telegram.mjs"
+import {
+  ensureExpenseSchema,
+  getReminderMarker,
+  listBudgetExpenses,
+  listPlaidExpenses,
+  listTrackingExpenses,
+  markNotification,
+  pageCheckbox,
+  pageNumber,
+  pageSelect,
+  pageText,
+  setReminderMarker,
+} from "./lib/notion.mjs"
+import { sendTelegramMessage, sendTransactionReview } from "./lib/telegram.mjs"
+import { formatQueueHeader, selectAwaitingQueue } from "./lib/awaiting-queue.mjs"
+import { creditProgramById } from "./lib/amex-credits.mjs"
 import { daysBetween, trackingStatus } from "./lib/tracking.mjs"
 
 function todayString() {
@@ -71,6 +85,56 @@ function trackingSections(tracking, today, summary) {
   return lines
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Weekly queue (Sundays): re-push charges still awaiting a reply as fresh
+// Telegram prompts so each can be answered. Dedupe marker keeps the backup
+// cron from sending the queue twice in one week. --queue forces it any day.
+async function resendAwaitingQueue(today) {
+  const marker = await getReminderMarker("weekly-awaiting-queue")
+  if (marker?.value === today && process.env.FORCE_SEND !== "1") {
+    console.log(`Weekly awaiting queue already sent today (${today}); skipping.`)
+    return
+  }
+  const pages = await listPlaidExpenses()
+  const entries = pages.map((page) => ({
+    page,
+    date: page.properties?.Date?.date?.start || "",
+    reviewStatus: pageSelect(page.properties?.["Review Status"]),
+    excluded: pageCheckbox(page.properties?.Excluded),
+    pending: pageCheckbox(page.properties?.Pending),
+  }))
+  const { queue, total } = selectAwaitingQueue(entries)
+  if (!total) {
+    console.log("Weekly awaiting queue: nothing awaiting reply.")
+    await setReminderMarker("weekly-awaiting-queue", today, today)
+    return
+  }
+  await sendTelegramMessage(formatQueueHeader(total, queue.length))
+  for (const entry of queue) {
+    const page = entry.page
+    const expectedCredit = pageNumber(page.properties?.["Expected Credit"]) || 0
+    const program = creditProgramById(pageText(page.properties?.["Credit Program"]))
+    const statementAmount = pageNumber(page.properties?.["Statement Amount"]) ?? 0
+    const message = await sendTransactionReview({
+      merchant: pageText(page.properties?.Merchant) || "Unknown",
+      amount: statementAmount,
+      itemLabel: pageText(page.properties?.["Plaid Item"]) || "Card",
+      date: entry.date,
+      category: pageSelect(page.properties?.Category) || "Other",
+      categoryNeedsReview: pageCheckbox(page.properties?.["Category Needs Review"]),
+      credit:
+        program && expectedCredit > 0
+          ? { program, credit: expectedCredit, net: Math.round((statementAmount - expectedCredit) * 100) / 100 }
+          : null,
+    })
+    if (message?.message_id) await markNotification(page.id, message.message_id)
+    await sleep(400)
+  }
+  await setReminderMarker("weekly-awaiting-queue", today, today)
+  console.log(`Weekly awaiting queue sent: ${queue.length} of ${total} awaiting charges.`)
+}
+
 async function main() {
   await ensureExpenseSchema()
   const today = todayString()
@@ -99,10 +163,14 @@ async function main() {
   const marker = await getReminderMarker("daily-budget-reminder")
   if (marker?.value === today && process.env.FORCE_SEND !== "1") {
     console.log(`Budget reminder already sent today (${today}); skipping duplicate schedule.`)
+    if (isSunday || process.argv.includes("--queue")) await resendAwaitingQueue(today)
     return
   }
   await sendTelegramMessage(message)
   await setReminderMarker("daily-budget-reminder", today, today)
+  if (isSunday || process.argv.includes("--queue")) {
+    await resendAwaitingQueue(today)
+  }
   console.log(
     `Budget reminder sent: Me $${summary.me.spent} of $${summary.me.limit}, ` +
       `$${summary.me.remaining} left, ${summary.untagged.count} untagged` +
