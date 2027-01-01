@@ -184,12 +184,14 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
 
   return (
     <div className="min-h-dvh bg-background px-4 pb-28 safe-area-pt max-w-md mx-auto w-full">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-foreground">Analytics</h1>
-        <p className="text-sm text-muted-foreground">Monthly, category, and card breakdowns</p>
+      <header className="mb-4">
+        <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+          {now.toLocaleDateString("en-US", { month: "long" })} · Insights
+        </p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Where it went</h1>
       </header>
 
-      <div className="bg-card rounded-2xl p-5 mb-4 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-4 border border-border">
         <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
           {now.toLocaleDateString("en-US", { month: "long" })} spending
         </p>
@@ -205,7 +207,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
       </div>
 
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">
           Budget · day {budget.dayOfMonth} of {budget.daysInMonth}
         </h2>
@@ -319,23 +321,8 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 mb-5">
-        <div className="bg-card rounded-xl p-3 border border-border">
-          <ReceiptText className="w-4 h-4 text-primary mb-2" />
-          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Total</p>
-          <p className="text-sm font-semibold text-foreground mt-1">{currency.format(monthlyTotal)}</p>
-          <p className="text-[10px] text-muted-foreground">{monthlyExpenses.length} charges</p>
-        </div>
-        <div className="bg-card rounded-xl p-3 border border-border">
-          <MoreHorizontal className="w-4 h-4 text-muted-foreground mb-2" />
-          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Average</p>
-          <p className="text-sm font-semibold text-foreground mt-1">{currency.format(averagePurchase)}</p>
-          <p className="text-[10px] text-muted-foreground">per charge</p>
-        </div>
-      </div>
-
       {budget.owed.count > 0 && (
-        <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+        <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-xs uppercase tracking-wide text-muted-foreground">
               🤞 Owed back to you
@@ -374,7 +361,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         </div>
       )}
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs uppercase tracking-wide text-muted-foreground">❤️ Anvi</h2>
           <button
@@ -443,7 +430,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
       </div>
 
       {(wishlist.length > 0 || refunds.length > 0) && (
-        <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+        <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
           <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">Watching</h2>
           <div className="space-y-2 text-sm">
             {wishlist.map((entry) => (
@@ -468,7 +455,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         </div>
       )}
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
           {recap.monthLabel} recap
         </h2>
@@ -501,7 +488,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         </div>
       </div>
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">Monthly spending</h2>
         <div className="space-y-3">
           {monthlyData.map((month) => (
@@ -521,7 +508,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         </div>
       </div>
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">By category</h2>
         {sortedCategories.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">No expenses this month</p>
@@ -565,7 +552,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         )}
       </div>
 
-      <div className="bg-card rounded-2xl p-5 mb-5 border border-border">
+      <div className="bg-card rounded-3xl p-5 mb-5 border border-border">
         <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">By payment method</h2>
         {sortedPaymentMethods.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">No expenses this month</p>
@@ -592,55 +579,6 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
         )}
       </div>
 
-      <div className="bg-card rounded-2xl p-5 border border-border">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xs uppercase tracking-wide text-muted-foreground">All transactions</h2>
-          <span className="text-xs text-muted-foreground">{validExpenses.length} total</span>
-        </div>
-        {recentTransactions.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-4">No transactions yet</p>
-        ) : (
-          <div className="space-y-3">
-            {recentTransactions.map((expense) => {
-              const catInfo = getCategoryInfo(expense.category)
-              const Icon = catInfo.icon
-
-              return (
-                <div key={expense.id} className="flex items-center gap-3">
-                  <div className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", catInfo.color)}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{expense.merchant}</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
-                      {(expense.expectedCredit || 0) > 0
-                        ? ` · 💳 ${currency.format(expense.expectedCredit!)} credit expected`
-                        : ""}
-                      {(expense.owedAmount || 0) > 0
-                        ? expense.owedStatus === "Settled"
-                          ? ` · 🤞 ${currency.format(expense.owedAmount!)} paid back`
-                          : ` · 🤞 ${currency.format(expense.owedAmount!)} owed`
-                        : ""}
-                    </p>
-                  </div>
-                  <span className="text-sm font-semibold text-foreground">
-                    {expense.amount === 0 ? "$0.00" : `-$${expense.amount.toFixed(2)}`}
-                  </span>
-                </div>
-              )
-            })}
-            {visibleTransactionCount < validExpenses.length && (
-              <button
-                onClick={() => setVisibleTransactionCount((count) => count + 20)}
-                className="w-full rounded-xl bg-secondary py-3 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
-              >
-                Show 20 more ({validExpenses.length - visibleTransactionCount} remaining)
-              </button>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   )
 }

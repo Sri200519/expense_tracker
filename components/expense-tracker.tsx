@@ -23,7 +23,7 @@ import {
 import { SpendingDashboard } from "./spending-dashboard"
 import { useToast } from "@/hooks/use-toast"
 import { addExpense, type ExpensePayload } from "@/lib/expense-api"
-import { SPENT_FOR_OPTIONS, computeBudgetSummary, spentForLabel } from "@/lib/budgets"
+import { SPENT_FOR_OPTIONS, computeAmexCreditBalances, computeBudgetSummary, spentForLabel } from "@/lib/budgets"
 
 interface Expense {
   id: string
@@ -203,7 +203,7 @@ function SpentForPicker({
 
 export function ExpenseTracker() {
   const { toast } = useToast()
-  const [activeTab, setActiveTab] = useState<"expenses" | "analytics">("expenses")
+  const [activeTab, setActiveTab] = useState<"home" | "activity" | "insights">("home")
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses)
   const [tracking, setTracking] = useState<any[]>([])
   const [isLoadingExpenses, setIsLoadingExpenses] = useState(true)
@@ -274,6 +274,27 @@ export function ExpenseTracker() {
     })
     .reduce((sum, e) => sum + e.amount, 0)
   const budget = computeBudgetSummary(expenses)
+  const amexCredits = computeAmexCreditBalances(expenses)
+  const anviEntry = budget.bySpentFor.find((entry) => entry.value === "Anvi")
+  const monthName = new Date().toLocaleDateString("en-US", { month: "long" })
+  const categorySegments = (() => {
+    const now = new Date()
+    const totals = new Map<string, number>()
+    for (const expense of expenses) {
+      if (expense.date.getMonth() === now.getMonth() && expense.date.getFullYear() === now.getFullYear() && expense.amount > 0) {
+        totals.set(expense.category, (totals.get(expense.category) || 0) + expense.amount)
+      }
+    }
+    const colors: Record<string, string> = {
+      Food: "#f59e0b", Groceries: "#10b981", Gifts: "#f43f5e", Shopping: "#ec4899",
+      Entertainment: "#a78bfa", Transport: "#38bdf8", School: "#60a5fa",
+      Paraphernalia: "#94a3b8", Other: "#475569",
+    }
+    return [...totals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([category, total]) => ({ category, total, color: colors[category] || "#475569" }))
+  })()
 
   // Quick Add handler - ultra-fast expense entry
   const handleQuickAdd = useCallback(async () => {
@@ -537,15 +558,88 @@ export function ExpenseTracker() {
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Main Content */}
       <div className="flex-1 pb-28">
-        {activeTab === "expenses" ? (
+        {activeTab !== "insights" ? (
           <div className="px-4 safe-area-pt max-w-md mx-auto w-full">
-            {/* Header */}
             <header className="mb-4">
-              <h1 className="text-2xl font-semibold text-foreground">Expenses</h1>
-              <p className="text-sm text-muted-foreground">Track your spending</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                {monthName} · {activeTab === "home" ? "Budget" : "Activity"}
+              </p>
+              <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                {activeTab === "home" ? "Money, at a glance" : "All charges"}
+              </h1>
             </header>
 
+            {activeTab === "home" && (
+              <>
+                {/* Hero bento: the one number */}
+                <div className="rounded-3xl border border-border bg-card p-5 mb-3">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                    🤡 Remaining
+                  </p>
+                  <p className={cn("mt-1 text-5xl font-extrabold tracking-tight", budget.me.remaining < 0 ? "text-red-500" : "text-primary")}>
+                    ${Math.abs(budget.me.remaining).toFixed(2)}
+                    {budget.me.remaining < 0 && <span className="text-lg font-bold"> over</span>}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    of ${budget.me.limit.toFixed(0)} · ${budget.me.spent.toFixed(2)} spent
+                    {budget.me.remaining >= 0 ? ` · about $${budget.me.perDayLeft.toFixed(2)}/day left` : ""}
+                  </p>
+                  <div className="mt-4 h-2 overflow-hidden rounded-full bg-secondary">
+                    <div
+                      className={cn("h-full rounded-full transition-all duration-500", budget.me.remaining < 0 ? "bg-red-500" : "bg-primary")}
+                      style={{ width: `${Math.min(budget.me.percentUsed, 100)}%` }}
+                    />
+                  </div>
+                  {categorySegments.length > 0 && (
+                    <>
+                      <div className="mt-5 flex h-2 overflow-hidden rounded-full bg-secondary">
+                        {categorySegments.map((segment) => (
+                          <div
+                            key={segment.category}
+                            style={{ width: `${monthlyTotal > 0 ? (segment.total / monthlyTotal) * 100 : 0}%`, background: segment.color }}
+                          />
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {categorySegments.map((segment) => `${segment.category} $${segment.total.toFixed(0)}`).join(" · ")}
+                        {" · "}${monthlyTotal.toFixed(2)} total
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                {/* Bento tiles */}
+                <div className="grid grid-cols-2 gap-3 mb-3">
+                  <button onClick={() => setActiveTab("insights")} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">❤️ Anvi</p>
+                    <p className="mt-1 text-2xl font-extrabold text-foreground">${(anviEntry?.spent || 0).toFixed(0)}</p>
+                    <p className="text-xs text-muted-foreground">{anviEntry?.count || 0} charges this month</p>
+                  </button>
+                  <button onClick={() => setActiveTab("insights")} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">🤞 Owed to you</p>
+                    <p className="mt-1 text-2xl font-extrabold text-emerald-400">${budget.owed.total.toFixed(0)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {budget.owed.count > 0 ? `${budget.owed.count} outstanding` : "all settled"}
+                    </p>
+                  </button>
+                </div>
+                <div className="mb-5 flex flex-wrap gap-2">
+                  {amexCredits.map((credit) => (
+                    <span key={credit.id} className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-emerald-300">
+                      💳 {credit.label} ${credit.remaining.toFixed(0)} left
+                    </span>
+                  ))}
+                  {budget.untagged.count > 0 && (
+                    <span className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-amber-300">
+                      Untagged ${budget.untagged.spent.toFixed(2)} ({budget.untagged.count})
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+
             {/* Quick Add Bar - Ultra-fast entry */}
+            {activeTab === "activity" && (
             <div className={cn(
               "rounded-2xl p-3 mb-4 border transition-all duration-200",
               quickSuccess
@@ -629,56 +723,10 @@ export function ExpenseTracker() {
               <SpentForPicker value={quickSpentFor} onChange={setQuickSpentFor} />
               <p className="text-[10px] text-muted-foreground mt-2 text-center">Quick add: fill details, hit enter or add button</p>
             </div>
-
-            {/* Monthly Summary + Budget Card */}
-            <div className="bg-card rounded-2xl p-5 mb-6 border border-border">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">This Month</p>
-              <div className="flex items-baseline gap-1">
-                <span className="text-3xl font-bold text-foreground">${monthlyTotal.toFixed(2)}</span>
-              </div>
-              <div className="mt-4 flex items-center justify-between text-sm">
-                <span className="font-medium text-foreground">🤡 Me budget</span>
-                <span className={cn("font-semibold", budget.me.remaining < 0 ? "text-red-500" : "text-foreground")}>
-                  {budget.me.remaining >= 0
-                    ? `$${budget.me.remaining.toFixed(2)} left`
-                    : `$${Math.abs(budget.me.remaining).toFixed(2)} over`}
-                </span>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <div className="h-1.5 flex-1 bg-secondary rounded-full overflow-hidden">
-                  <div
-                    className={cn("h-full rounded-full transition-all duration-500", budget.me.remaining < 0 ? "bg-red-500" : "bg-primary")}
-                    style={{ width: `${Math.min(budget.me.percentUsed, 100)}%` }}
-                  />
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  ${budget.me.spent.toFixed(2)} / ${budget.me.limit.toFixed(0)}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-2">
-                {budget.bySpentFor
-                  .filter((entry) => entry.limit === null)
-                  .map((entry) => `${entry.label} $${entry.spent.toFixed(2)}`)
-                  .join(" · ")}
-                {budget.untagged.count > 0
-                  ? ` · Untagged $${budget.untagged.spent.toFixed(2)} (${budget.untagged.count})`
-                  : ""}
-              </p>
-              {budget.owed.count > 0 && (
-                <div className="mt-3 flex items-center justify-between rounded-xl bg-secondary/50 px-3 py-2 text-sm">
-                  <span className="text-muted-foreground">🤞 Owed back to you</span>
-                  <span className="font-semibold text-foreground">
-                    ${budget.owed.total.toFixed(2)}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {" "}· {budget.owed.count} charge{budget.owed.count === 1 ? "" : "s"}
-                    </span>
-                  </span>
-                </div>
-              )}
-            </div>
+            )}
 
             {/* Action Buttons */}
-            {!showForm && !receiptImage && (
+            {activeTab === "activity" && !showForm && !receiptImage && (
               <div className="flex gap-3 mb-6">
                 <button
                   onClick={() => setShowForm(true)}
@@ -728,7 +776,7 @@ export function ExpenseTracker() {
 
             {/* Manual Add Expense Form */}
             {showForm && (
-              <div className="bg-card rounded-2xl p-5 mb-6 border border-border animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="bg-card rounded-3xl p-5 mb-6 border border-border animate-in fade-in slide-in-from-top-2 duration-200">
                 {/* Amount Input */}
                 <div className="mb-5">
                   <label className="text-xs uppercase tracking-wide text-muted-foreground mb-2 block">Amount</label>
@@ -869,14 +917,14 @@ export function ExpenseTracker() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {expenses.slice(0, visibleExpenseCount).map((expense) => {
+                  {expenses.slice(0, activeTab === "home" ? 5 : visibleExpenseCount).map((expense) => {
                     const catInfo = getCategoryInfo(expense.category)
                     const Icon = catInfo.icon
 
                     return (
                       <div
                         key={expense.id}
-                        className="bg-card rounded-xl p-4 flex items-center gap-4 border border-border group"
+                        className="bg-card rounded-3xl p-4 flex items-center gap-3 border border-border group"
                       >
                         <div className={cn("w-11 h-11 rounded-full flex items-center justify-center shrink-0", catInfo.color)}>
                           <Icon className="w-5 h-5" />
@@ -914,7 +962,15 @@ export function ExpenseTracker() {
                       </div>
                     )
                   })}
-                  {visibleExpenseCount < expenses.length && (
+                  {activeTab === "home" && expenses.length > 5 && (
+                    <button
+                      onClick={() => setActiveTab("activity")}
+                      className="w-full rounded-2xl bg-secondary py-3 text-sm font-semibold text-secondary-foreground active:scale-[0.98] transition-transform"
+                    >
+                      See all activity
+                    </button>
+                  )}
+                  {activeTab === "activity" && visibleExpenseCount < expenses.length && (
                     <button
                       onClick={() => setVisibleExpenseCount((count) => count + 20)}
                       className="w-full rounded-xl bg-secondary py-3 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
@@ -951,30 +1007,45 @@ export function ExpenseTracker() {
 
       {/* Bottom Tab Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur border-t border-border px-4 pt-2 safe-area-pb">
-        <div className="max-w-md mx-auto flex justify-around">
+        <div className="max-w-md mx-auto flex items-end justify-around">
+          {([
+            { id: "home", label: "Home", icon: Home },
+            { id: "activity", label: "Activity", icon: Receipt },
+          ] as const).map((tab) => {
+            const Icon = tab.icon
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-4 py-2 rounded-xl transition-colors active:scale-95",
+                  activeTab === tab.id ? "text-primary" : "text-muted-foreground"
+                )}
+              >
+                <Icon className="w-6 h-6" />
+                <span className="text-xs font-semibold">{tab.label}</span>
+              </button>
+            )
+          })}
           <button
-            onClick={() => setActiveTab("expenses")}
-            className={cn(
-              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-6 py-2 rounded-xl transition-colors active:scale-95",
-              activeTab === "expenses"
-                ? "text-primary"
-                : "text-muted-foreground"
-            )}
+            onClick={() => {
+              setActiveTab("activity")
+              setShowForm(true)
+            }}
+            aria-label="Add expense"
+            className="mx-1 mb-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-amber-500/25 active:scale-95 transition-transform"
           >
-            <Receipt className="w-6 h-6" />
-            <span className="text-xs font-medium">Expenses</span>
+            <Plus className="w-6 h-6" />
           </button>
           <button
-            onClick={() => setActiveTab("analytics")}
+            onClick={() => setActiveTab("insights")}
             className={cn(
-              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-6 py-2 rounded-xl transition-colors active:scale-95",
-              activeTab === "analytics"
-                ? "text-primary"
-                : "text-muted-foreground"
+              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-4 py-2 rounded-xl transition-colors active:scale-95",
+              activeTab === "insights" ? "text-primary" : "text-muted-foreground"
             )}
           >
             <BarChart3 className="w-6 h-6" />
-            <span className="text-xs font-medium">Analytics</span>
+            <span className="text-xs font-semibold">Insights</span>
           </button>
         </div>
       </div>
