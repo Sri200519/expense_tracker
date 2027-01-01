@@ -1,34 +1,29 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { SESSION_COOKIE, verifySessionToken } from '@/lib/session'
 
-export function middleware(request: NextRequest) {
+const PUBLIC_PATHS = ['/login', '/manifest.webmanifest', '/favicon.ico', '/flavicon.png', '/apple-icon.png']
+
+export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname
-
-  // Public paths
-  if (path === '/login' || path.startsWith('/api/auth') || path.startsWith('/_next') || path === '/favicon.ico') {
+  if (
+    PUBLIC_PATHS.includes(path) ||
+    path.startsWith('/api/auth') ||
+    path.startsWith('/_next')
+  ) {
     return NextResponse.next()
   }
+  if (process.env.NODE_ENV === 'development') return NextResponse.next()
 
-  // Check for auth cookie
-  // const sessionCookie = request.cookies.get('auth_session')
+  const token = request.cookies.get(SESSION_COOKIE)?.value
+  if (await verifySessionToken(token)) return NextResponse.next()
 
-  // if (process.env.NODE_ENV !== 'development' && (!sessionCookie || sessionCookie.value !== 'authenticated')) {
-  //   // Redirect to login if no valid session
-  //   return NextResponse.redirect(new URL('/login', request.url))
-  // }
-
-  return NextResponse.next()
+  if (path.startsWith('/api/')) {
+    return NextResponse.json({ success: false, error: 'Locked' }, { status: 401 })
+  }
+  return NextResponse.redirect(new URL('/login', request.url))
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api/auth (auth endpoints)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
-    '/((?!api/auth|_next/static|_next/image|favicon.ico).*)',
-  ],
+  matcher: ['/((?!api/auth|_next/static|_next/image|favicon.ico).*)'],
 }

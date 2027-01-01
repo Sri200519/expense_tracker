@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { createSessionToken, sessionCookieOptions } from '@/lib/session'
 
 export async function POST(request: Request) {
   try {
@@ -26,15 +27,7 @@ export async function POST(request: Request) {
     // Set HTTP-only cookie
     const response = NextResponse.json({ success: true })
 
-    response.cookies.set({
-      name: 'auth_session',
-      value: 'authenticated',
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30, // 30 days
-    })
+    response.cookies.set({ ...sessionCookieOptions(), value: await createSessionToken() })
 
     return response
   } catch (error) {
