@@ -124,7 +124,10 @@ function recommendCategoryLimit(
 
 export function computeBudgetSummary(expenses: BudgetExpense[], now = new Date()): BudgetSummary {
   const valid = expenses.filter(
-    (expense) => Number.isFinite(expense.amount) && expense.amount > 0 && !expense.pending,
+    (expense) =>
+      Number.isFinite(expense.amount) &&
+      (expense.amount > 0 || (expense.owedAmount || 0) > 0 || (expense.expectedCredit || 0) > 0) &&
+      !expense.pending,
   )
   const currentMonth = monthKeyOf(now)
   const dayOfMonth = now.getDate()

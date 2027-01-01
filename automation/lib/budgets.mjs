@@ -32,7 +32,9 @@ function validExpenses(expenses) {
   return (expenses || []).filter(
     (expense) =>
       Number.isFinite(Number(expense.amount)) &&
-      Number(expense.amount) > 0 &&
+      (Number(expense.amount) > 0 ||
+        Number(expense.owedAmount) > 0 ||
+        Number(expense.expectedCredit) > 0) &&
       /^\d{4}-\d{2}-\d{2}/.test(String(expense.date || "")) &&
       !expense.pending &&
       !expense.excluded,
