@@ -88,3 +88,22 @@ test("builds a month-end recap with a savings sweep suggestion", () => {
   assert.match(text, /Savings sweep/)
   assert.match(text, /Still owed back to you: \$10\.00/)
 })
+
+import { parseStandaloneOwed } from "../lib/owed.mjs"
+test("standalone outside owe parses", () => {
+  assert.deepEqual(parseStandaloneOwed("owes kush 5"), { owedBy: "Kush", owedAmount: 5 })
+  assert.deepEqual(parseStandaloneOwed("owes 5.50 kush"), { owedBy: "Kush", owedAmount: 5.5 })
+  assert.deepEqual(parseStandaloneOwed("kush owes me 5"), { owedBy: "Kush", owedAmount: 5 })
+  assert.deepEqual(parseStandaloneOwed("Kush owes $12"), { owedBy: "Kush", owedAmount: 12 })
+  assert.equal(parseStandaloneOwed("40 owes 15"), null)
+  assert.equal(parseStandaloneOwed("owes kush"), null)
+})
+
+import { parseStandaloneSettlement } from "../lib/owed.mjs"
+test("standalone settlement parses", () => {
+  assert.deepEqual(parseStandaloneSettlement("settled kush 5"), { owedBy: "Kush", amount: 5 })
+  assert.deepEqual(parseStandaloneSettlement("settled kush"), { owedBy: "Kush", amount: null })
+  assert.deepEqual(parseStandaloneSettlement("kush paid me 5.50"), { owedBy: "Kush", amount: 5.5 })
+  assert.deepEqual(parseStandaloneSettlement("kush paid me back"), { owedBy: "Kush", amount: null })
+  assert.equal(parseStandaloneSettlement("settled"), null)
+})

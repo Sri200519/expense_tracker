@@ -29,5 +29,8 @@ export function formatQueueHeader(total, sent) {
   } else {
     lines.push("Reply to each one below to finish it.")
   }
+  lines.push(
+    "Tip: track an outside owe with \"owes kush 5\", settle one with \"settled kush 5\" — no reply needed.",
+  )
   return lines.join("\n")
 }

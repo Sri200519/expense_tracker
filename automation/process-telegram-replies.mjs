@@ -4,6 +4,7 @@ import {
   createTrackingExpense,
   ensureExpenseSchema,
   excludeExpense,
+  listBudgetExpenses,
   listTelegramExpenses,
   settleOwed,
   updateExpense,
@@ -16,7 +17,7 @@ import {
 import { pathToFileURL } from "node:url"
 import { categoryNames } from "./lib/categories.mjs"
 import { extractSpentFor, spentForLabel, spentForNames } from "./lib/spent-for.mjs"
-import { computeSplit, extractSplit } from "./lib/owed.mjs"
+import { computeSplit, extractSplit, parseStandaloneOwed, parseStandaloneSettlement } from "./lib/owed.mjs"
 import { parseManualExpense } from "./lib/manual-expense.mjs"
 import { parseTrackingMessage, parseTrackingReply, trackingStatus, withStatus } from "./lib/tracking.mjs"
 import { creditProgramById, creditUsedMap, expectedAmexCredit } from "./lib/amex-credits.mjs"
@@ -253,11 +254,93 @@ async function main() {
         processed += 1
         continue
       }
+      // Standalone outside owe: "owes kush 5" / "kush owes me 5".
+      const standaloneOwed = parseStandaloneOwed(message.text)
+      if (standaloneOwed) {
+        if (cashMessageIds.has(message.message_id)) {
+          await sendTelegramConfirmation("That was already saved.", message.message_id)
+          continue
+        }
+        const page = await createManualExpense({
+          date: todayString(),
+          merchant: `${standaloneOwed.owedBy} owes you`,
+          amount: 0,
+          category: "Other",
+          spentFor: "Friends",
+          owed: standaloneOwed,
+          telegramUserMessageId: message.message_id,
+        })
+        cashMessageIds.add(message.message_id)
+        pagesByMessageId.set(message.message_id, page)
+        await sleep(WRITE_DELAY_MS)
+        const confirmation = await sendTelegramConfirmation(
+          `🤞 Tracked: ${standaloneOwed.owedBy} owes you $${standaloneOwed.owedAmount.toFixed(2)}. ` +
+            `It settles automatically on a matching Venmo payment, or reply settled to this message. Reply 0 to remove.`,
+          message.message_id,
+        )
+        if (confirmation?.message_id) {
+          await updateExpense(page.id, {
+            "Telegram Message ID": { number: confirmation.message_id },
+          })
+          pagesByMessageId.set(confirmation.message_id, page)
+        }
+        processed += 1
+        continue
+      }
+      // Standalone settlement: "settled kush 5" / "kush paid me 5".
+      const settlement = parseStandaloneSettlement(message.text)
+      if (settlement) {
+        const outstanding = (await listBudgetExpenses())
+          .filter(
+            (entry) =>
+              entry.owedStatus === "Outstanding" &&
+              entry.owedAmount > 0 &&
+              (entry.owedBy || "").toLowerCase() === settlement.owedBy.toLowerCase(),
+          )
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+        if (outstanding.length === 0) {
+          await sendTelegramConfirmation(
+            `Nothing outstanding is tracked for ${settlement.owedBy}. Add one with "owes ${settlement.owedBy.toLowerCase()} 5".`,
+            message.message_id,
+          )
+          continue
+        }
+        const target =
+          (settlement.amount !== null &&
+            outstanding.find((entry) => Math.abs(entry.owedAmount - settlement.amount) < 0.005)) ||
+          outstanding[0]
+        if (settlement.amount !== null && settlement.amount < target.owedAmount - 0.005) {
+          const remaining = Math.round((target.owedAmount - settlement.amount) * 100) / 100
+          await updateExpense(target.id, { "Owed Amount": { number: remaining } })
+          await sleep(WRITE_DELAY_MS)
+          await sendTelegramConfirmation(
+            `🤞 ${settlement.owedBy} paid $${settlement.amount.toFixed(2)} — $${remaining.toFixed(2)} still owed on ${target.merchant || "that entry"}.`,
+            message.message_id,
+          )
+        } else {
+          await settleOwed(
+            target.id,
+            target.notes || "",
+            `Owed $${target.owedAmount.toFixed(2)} marked settled from Telegram (standalone).`,
+          )
+          await sleep(WRITE_DELAY_MS)
+          const stillOwed = outstanding
+            .filter((entry) => entry.id !== target.id)
+            .reduce((sum, entry) => sum + entry.owedAmount, 0)
+          await sendTelegramConfirmation(
+            `✅ Settled: ${settlement.owedBy} paid back $${target.owedAmount.toFixed(2)} (${target.merchant || "owed entry"}).` +
+              (stillOwed > 0 ? ` $${stillOwed.toFixed(2)} still outstanding from ${settlement.owedBy}.` : ""),
+            message.message_id,
+          )
+        }
+        processed += 1
+        continue
+      }
       // Standalone message: cash/manual expense, e.g. "12 🤡 cash coffee".
       const manual = parseManualExpense(message.text)
       if (!manual) {
         await sendTelegramConfirmation(
-          `Reply to a transaction with e.g. 12 🤡, add cash (12 🤡 cash coffee), wishlist (want 80 🤡 shoes), refund watch (refund 42 amazon), or plan a date (date 60 dinner). Tags: ${spentForNames()}.`,
+          `Reply to a transaction with e.g. 12 🤡, add cash (12 🤡 cash coffee), wishlist (want 80 🤡 shoes), refund watch (refund 42 amazon), plan a date (date 60 dinner), track an owe (owes kush 5), or settle one (settled kush 5). Tags: ${spentForNames()}.`,
           message.message_id,
         )
         continue

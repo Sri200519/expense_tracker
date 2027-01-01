@@ -102,3 +102,46 @@ export function owedByPerson(expenses) {
   }
   return [...byName.values()].sort((a, b) => b.total - a.total)
 }
+
+/**
+ * Standalone outside-owe entry (no charge attached):
+ * "owes kush 5" / "owes 5 kush" / "kush owes me 5" / "kush owes 5"
+ * -> { owedBy: "Kush", owedAmount: 5 }
+ */
+export function parseStandaloneOwed(text) {
+  const raw = String(text || "").trim()
+  const patterns = [
+    new RegExp(`^owes?\\s+(${NAME})\\s+\\$?(\\d+(?:\\.\\d{1,2})?)$`, "i"),
+    new RegExp(`^owes?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)\\s+(${NAME})$`, "i"),
+    new RegExp(`^(${NAME})\\s+owes?(?:\\s+me)?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)$`, "i"),
+  ]
+  for (const [index, pattern] of patterns.entries()) {
+    const match = raw.match(pattern)
+    if (!match) continue
+    const owedBy = cleanName(index === 1 ? match[2] : match[1])
+    const owedAmount = round2(Number(index === 1 ? match[1] : match[2]))
+    if (owedBy && owedAmount > 0) return { owedBy, owedAmount }
+  }
+  return null
+}
+
+/**
+ * Standalone settlement (no reply needed):
+ * "settled kush 5" / "settled kush" / "kush settled 5" / "kush paid me 5"
+ * / "kush paid 5" / "kush paid me back" -> { owedBy, amount|null }
+ */
+export function parseStandaloneSettlement(text) {
+  const raw = String(text || "").trim()
+  const patterns = [
+    new RegExp(`^(?:settled|paid)\\s+(${NAME})(?:\\s+\\$?(\\d+(?:\\.\\d{1,2})?))?$`, "i"),
+    new RegExp(`^(${NAME})\\s+(?:settled|paid(?:\\s+me)?(?:\\s+back)?)(?:\\s+\\$?(\\d+(?:\\.\\d{1,2})?))?$`, "i"),
+  ]
+  for (const pattern of patterns) {
+    const match = raw.match(pattern)
+    if (!match) continue
+    const owedBy = cleanName(match[1])
+    const amount = match[2] ? round2(Number(match[2])) : null
+    if (owedBy && (amount === null || amount > 0)) return { owedBy, amount }
+  }
+  return null
+}

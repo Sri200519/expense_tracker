@@ -215,7 +215,12 @@ export async function listBudgetExpenses() {
         and: [
           { property: "Excluded", checkbox: { equals: false } },
           { property: "Pending", checkbox: { equals: false } },
-          { property: "Total Amount", number: { greater_than: 0 } },
+          {
+            or: [
+              { property: "Total Amount", number: { greater_than: 0 } },
+              { property: "Owed Amount", number: { greater_than: 0 } },
+            ],
+          },
         ],
       },
     }
@@ -239,6 +244,7 @@ export async function listBudgetExpenses() {
     expectedCredit: pageNumber(page.properties?.["Expected Credit"]) || 0,
     creditProgram: pageText(page.properties?.["Credit Program"]) || null,
     statementAmount: pageNumber(page.properties?.["Statement Amount"]),
+    notes: pageText(page.properties?.Notes),
   }))
 }
 

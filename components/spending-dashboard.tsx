@@ -86,7 +86,7 @@ const currency = new Intl.NumberFormat("en-US", {
 export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboardProps) {
   const [visibleTransactionCount, setVisibleTransactionCount] = useState(20)
   const now = new Date()
-  const validExpenses = expenses.filter((expense) => Number.isFinite(expense.amount) && (expense.amount > 0 || (expense.expectedCredit || 0) > 0))
+  const validExpenses = expenses.filter((expense) => Number.isFinite(expense.amount) && (expense.amount > 0 || (expense.expectedCredit || 0) > 0 || (expense.owedAmount || 0) > 0))
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
   const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 

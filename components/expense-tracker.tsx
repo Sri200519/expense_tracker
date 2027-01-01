@@ -220,7 +220,7 @@ export function ExpenseTracker() {
               ...e,
               date: new Date(e.date)
             }))
-            .filter((e: Expense) => Number.isFinite(e.amount) && (e.amount > 0 || (e.expectedCredit || 0) > 0))
+            .filter((e: Expense) => Number.isFinite(e.amount) && (e.amount > 0 || (e.expectedCredit || 0) > 0 || (e.owedAmount || 0) > 0))
           setExpenses(formatted)
           setTracking(Array.isArray(data.tracking) ? data.tracking : [])
         }

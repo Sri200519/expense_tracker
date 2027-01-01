@@ -46,6 +46,7 @@ export async function GET() {
                 or: [
                   { property: "Total Amount", number: { greater_than: 0 } },
                   { property: "Expected Credit", number: { greater_than: 0 } },
+                  { property: "Owed Amount", number: { greater_than: 0 } },
                 ],
               }
             ]
