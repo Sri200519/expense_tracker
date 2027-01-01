@@ -32,3 +32,17 @@ test("queue caps at the weekly limit", () => {
 test("empty queue", () => {
   assert.deepEqual(selectAwaitingQueue([]), { queue: [], total: 0 })
 })
+
+import { formatOwedCatchup } from "../lib/awaiting-queue.mjs"
+test("owed catch-up groups by person", () => {
+  const message = formatOwedCatchup([
+    { owedBy: "Kush", owedAmount: 5, owedStatus: "Outstanding", merchant: "Kush owes you", date: "2027-01-01" },
+    { owedBy: "Kush", owedAmount: 20, owedStatus: "Outstanding", merchant: "Dinner", date: "2026-12-30" },
+    { owedBy: "Rahul", owedAmount: 10, owedStatus: "Outstanding", merchant: "Uber", date: "2026-12-29" },
+    { owedBy: "Rahul", owedAmount: 99, owedStatus: "Settled", merchant: "Old", date: "2026-12-01" },
+  ])
+  assert.match(message, /owe you \$35\.00/)
+  assert.match(message, /Kush: \$25\.00/)
+  assert.match(message, /Rahul: \$10\.00/)
+  assert.equal(formatOwedCatchup([]), null)
+})

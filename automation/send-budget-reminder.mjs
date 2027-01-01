@@ -20,7 +20,7 @@ import {
   setReminderMarker,
 } from "./lib/notion.mjs"
 import { sendTelegramMessage, sendTransactionReview } from "./lib/telegram.mjs"
-import { formatQueueHeader, selectAwaitingQueue } from "./lib/awaiting-queue.mjs"
+import { formatOwedCatchup, formatQueueHeader, selectAwaitingQueue } from "./lib/awaiting-queue.mjs"
 import { creditProgramById } from "./lib/amex-credits.mjs"
 import { daysBetween, trackingStatus } from "./lib/tracking.mjs"
 
@@ -106,12 +106,14 @@ async function resendAwaitingQueue(today) {
     pending: pageCheckbox(page.properties?.Pending),
   }))
   const { queue, total } = selectAwaitingQueue(entries)
-  if (!total) {
-    console.log("Weekly awaiting queue: nothing awaiting reply.")
+  const owedCatchup = formatOwedCatchup(await listBudgetExpenses())
+  if (!total && !owedCatchup) {
+    console.log("Weekly awaiting queue: nothing awaiting reply, nobody owes anything.")
     await setReminderMarker("weekly-awaiting-queue", today, today)
     return
   }
-  await sendTelegramMessage(formatQueueHeader(total, queue.length))
+  if (total) await sendTelegramMessage(formatQueueHeader(total, queue.length))
+  if (owedCatchup) await sendTelegramMessage(owedCatchup)
   for (const entry of queue) {
     const page = entry.page
     const expectedCredit = pageNumber(page.properties?.["Expected Credit"]) || 0

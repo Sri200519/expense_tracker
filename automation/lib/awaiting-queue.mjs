@@ -34,3 +34,33 @@ export function formatQueueHeader(total, sent) {
   )
   return lines.join("\n")
 }
+
+/**
+ * "These people owe you" catch-up message.
+ * entries: [{ owedBy, owedAmount, owedStatus, merchant, date }]
+ * Returns null when nobody owes anything.
+ */
+export function formatOwedCatchup(entries) {
+  const outstanding = (entries || []).filter(
+    (entry) => entry.owedStatus === "Outstanding" && entry.owedAmount > 0,
+  )
+  if (outstanding.length === 0) return null
+  const byPerson = new Map()
+  for (const entry of outstanding) {
+    const name = entry.owedBy || "Friends"
+    const group = byPerson.get(name) || { total: 0, items: [] }
+    group.total += entry.owedAmount
+    group.items.push(entry)
+    byPerson.set(name, group)
+  }
+  const total = outstanding.reduce((sum, entry) => sum + entry.owedAmount, 0)
+  const lines = [`🤞 These people owe you $${total.toFixed(2)}:`]
+  for (const [name, group] of [...byPerson.entries()].sort((a, b) => b[1].total - a[1].total)) {
+    lines.push(`• ${name}: $${group.total.toFixed(2)}`)
+    for (const item of group.items.sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
+      lines.push(`   – $${item.owedAmount.toFixed(2)} ${item.merchant || "owed"}${item.date ? ` (${item.date})` : ""}`)
+    }
+  }
+  lines.push('Settle with "settled kush 5", or add one with "owes kush 5".')
+  return lines.join("\n")
+}
