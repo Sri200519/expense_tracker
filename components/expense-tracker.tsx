@@ -265,6 +265,14 @@ export function ExpenseTracker() {
   const quickInputRef = useRef<HTMLInputElement>(null)
 
   const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null)
+  const [showFilters, setShowFilters] = useState(false)
+  const [filterSearch, setFilterSearch] = useState("")
+  const [filterPeople, setFilterPeople] = useState<string[]>([])
+  const [filterCategories, setFilterCategories] = useState<string[]>([])
+  const [filterPayments, setFilterPayments] = useState<string[]>([])
+  const [filterFromMonth, setFilterFromMonth] = useState("")
+  const [filterToMonth, setFilterToMonth] = useState("")
+  const [filterSort, setFilterSort] = useState<"newest" | "largest">("newest")
   const [isDeleting, setIsDeleting] = useState(false)
 
   const monthlyTotal = expenses
@@ -295,6 +303,46 @@ export function ExpenseTracker() {
       .slice(0, 5)
       .map(([category, total]) => ({ category, total, color: colors[category] || "#475569" }))
   })()
+
+  const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+  const availableMonths = [...new Set(expenses.map((expense) => monthKey(expense.date)))].sort()
+  const availablePayments = [...new Set(expenses.map((expense) => expense.paymentMethod || "Card"))].sort()
+  const filtersActive =
+    filterSearch.trim() !== "" || filterPeople.length > 0 || filterCategories.length > 0 ||
+    filterPayments.length > 0 || filterFromMonth !== "" || filterToMonth !== ""
+  const filteredExpenses = expenses
+    .filter((expense) => {
+      if (filterSearch.trim() && !expense.merchant.toLowerCase().includes(filterSearch.trim().toLowerCase())) return false
+      if (filterPeople.length > 0 && !filterPeople.includes(expense.spentFor || "Untagged")) return false
+      if (filterCategories.length > 0 && !filterCategories.includes(expense.category)) return false
+      if (filterPayments.length > 0 && !filterPayments.includes(expense.paymentMethod || "Card")) return false
+      const key = monthKey(expense.date)
+      if (filterFromMonth && key < filterFromMonth) return false
+      if (filterToMonth && key > filterToMonth) return false
+      return true
+    })
+    .sort((a, b) => (filterSort === "largest" ? b.amount - a.amount : b.date.getTime() - a.date.getTime()))
+  const filteredTotal = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0)
+  const toggleFilter = (list: string[], setList: (next: string[]) => void, value: string) =>
+    setList(list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value])
+  const clearFilters = () => {
+    setFilterSearch(""); setFilterPeople([]); setFilterCategories([])
+    setFilterPayments([]); setFilterFromMonth(""); setFilterToMonth("")
+  }
+  const exportFilteredCsv = () => {
+    const rows = [
+      ["Date", "Merchant", "Category", "Spent For", "Payment Method", "Amount"],
+      ...filteredExpenses.map((expense) => [
+        expense.date.toISOString().slice(0, 10), expense.merchant, expense.category,
+        expense.spentFor || "Untagged", expense.paymentMethod || "Card", expense.amount.toFixed(2),
+      ]),
+    ]
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n")
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }))
+    const link = document.createElement("a")
+    link.href = url; link.download = "expenses-filtered.csv"; link.click()
+    URL.revokeObjectURL(url)
+  }
 
   // Quick Add handler - ultra-fast expense entry
   const handleQuickAdd = useCallback(async () => {
@@ -610,7 +658,7 @@ export function ExpenseTracker() {
 
                 {/* Bento tiles */}
                 <div className="grid grid-cols-2 gap-3 mb-3">
-                  <button onClick={() => setActiveTab("insights")} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
+                  <button onClick={() => { setFilterPeople(["Anvi"]); setShowFilters(true); setActiveTab("activity") }} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
                     <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">❤️ Anvi</p>
                     <p className="mt-1 text-2xl font-extrabold text-foreground">${(anviEntry?.spent || 0).toFixed(0)}</p>
                     <p className="text-xs text-muted-foreground">{anviEntry?.count || 0} charges this month</p>
@@ -904,9 +952,118 @@ export function ExpenseTracker() {
               </div>
             )}
 
+
+            {activeTab === "activity" && (
+              <div className="mb-4">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="search"
+                    value={filterSearch}
+                    onChange={(e) => setFilterSearch(e.target.value)}
+                    placeholder="Search merchant…"
+                    autoComplete="off"
+                    className="flex-1 min-w-0 bg-card border border-border text-foreground rounded-full py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-primary placeholder:text-muted-foreground"
+                  />
+                  <button
+                    onClick={() => setShowFilters((open) => !open)}
+                    className={cn(
+                      "shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold active:scale-95 transition-transform",
+                      filtersActive ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground"
+                    )}
+                  >
+                    Filters{filtersActive ? " •" : ""}
+                  </button>
+                </div>
+                {showFilters && (
+                  <div className="mt-3 rounded-3xl border border-border bg-card p-4 space-y-4">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Person</p>
+                      <div className="flex flex-wrap gap-2">
+                        {[...SPENT_FOR_OPTIONS.map((o) => ({ value: o.value, label: `${o.emoji} ${o.value}` })), { value: "Untagged", label: "Untagged" }].map((option) => (
+                          <button key={option.value} onClick={() => toggleFilter(filterPeople, setFilterPeople, option.value)}
+                            className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPeople.includes(option.value) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Categories</p>
+                      <div className="flex flex-wrap gap-2">
+                        {categories.map((cat) => (
+                          <button key={cat.name} onClick={() => toggleFilter(filterCategories, setFilterCategories, cat.name)}
+                            className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterCategories.includes(cat.name) ? "bg-emerald-500 text-emerald-950" : "bg-secondary text-muted-foreground")}>
+                            {cat.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Payment</p>
+                      <div className="flex flex-wrap gap-2">
+                        {availablePayments.map((method) => (
+                          <button key={method} onClick={() => toggleFilter(filterPayments, setFilterPayments, method)}
+                            className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPayments.includes(method) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
+                            {method}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Month range</p>
+                      <div className="flex items-center gap-2">
+                        <select value={filterFromMonth} onChange={(e) => setFilterFromMonth(e.target.value)}
+                          className="flex-1 min-w-0 bg-secondary text-foreground rounded-xl py-2.5 px-3 appearance-none">
+                          <option value="">From…</option>
+                          {availableMonths.map((month) => (
+                            <option key={month} value={month}>
+                              {new Date(`${month}-02`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-muted-foreground text-sm">to</span>
+                        <select value={filterToMonth} onChange={(e) => setFilterToMonth(e.target.value)}
+                          className="flex-1 min-w-0 bg-secondary text-foreground rounded-xl py-2.5 px-3 appearance-none">
+                          <option value="">To…</option>
+                          {availableMonths.map((month) => (
+                            <option key={month} value={month}>
+                              {new Date(`${month}-02`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setFilterSort(filterSort === "newest" ? "largest" : "newest")}
+                        className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground active:scale-95 transition-transform">
+                        Sort: {filterSort === "newest" ? "Newest" : "Largest"}
+                      </button>
+                      <button onClick={exportFilteredCsv}
+                        className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-emerald-300 active:scale-95 transition-transform">
+                        Export CSV
+                      </button>
+                      {filtersActive && (
+                        <button onClick={clearFilters}
+                          className="ml-auto rounded-full px-3 py-1.5 text-xs font-semibold text-red-400 active:scale-95 transition-transform">
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {filtersActive && (
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    <span className="font-bold text-emerald-400">${filteredTotal.toFixed(2)}</span>
+                    {" "}across {filteredExpenses.length} charge{filteredExpenses.length === 1 ? "" : "s"}
+                    {filteredExpenses.length > 0 && <> · avg ${(filteredTotal / filteredExpenses.length).toFixed(2)}</>}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Recent Transactions */}
             <div className="pb-8">
-              <h2 className="text-sm uppercase tracking-wide text-muted-foreground mb-3">Recent</h2>
+              <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-3">{activeTab === "home" ? "Recent" : filtersActive ? "Filtered" : "All charges"}</h2>
               {isLoadingExpenses ? (
                 <div className="flex justify-center py-8">
                   <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
@@ -917,21 +1074,21 @@ export function ExpenseTracker() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {expenses.slice(0, activeTab === "home" ? 5 : visibleExpenseCount).map((expense) => {
+                  {(activeTab === "home" ? expenses.slice(0, 5) : filteredExpenses.slice(0, visibleExpenseCount)).map((expense) => {
                     const catInfo = getCategoryInfo(expense.category)
                     const Icon = catInfo.icon
 
                     return (
                       <div
                         key={expense.id}
-                        className="bg-card rounded-3xl p-4 flex items-center gap-3 border border-border group"
+                        className="bg-card rounded-2xl px-3.5 py-3 flex items-center gap-3 border border-border group"
                       >
                         <div className={cn("w-11 h-11 rounded-full flex items-center justify-center shrink-0", catInfo.color)}>
                           <Icon className="w-5 h-5" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-foreground truncate">{expense.merchant}</p>
-                          <p className="text-sm text-muted-foreground">
+                          <p className="text-[13px] text-muted-foreground truncate">
                             {expense.category} · {spentForLabel(expense.spentFor)} · {formatDate(expense.date)}
                           </p>
                           {(expense.expectedCredit || 0) > 0 && (
@@ -970,12 +1127,12 @@ export function ExpenseTracker() {
                       See all activity
                     </button>
                   )}
-                  {activeTab === "activity" && visibleExpenseCount < expenses.length && (
+                  {activeTab === "activity" && visibleExpenseCount < filteredExpenses.length && (
                     <button
                       onClick={() => setVisibleExpenseCount((count) => count + 20)}
                       className="w-full rounded-xl bg-secondary py-3 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
                     >
-                      Show more transactions ({expenses.length - visibleExpenseCount} remaining)
+                      Show more ({filteredExpenses.length - visibleExpenseCount} remaining)
                     </button>
                   )}
                 </div>
