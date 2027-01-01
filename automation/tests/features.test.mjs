@@ -91,10 +91,10 @@ test("builds a month-end recap with a savings sweep suggestion", () => {
 
 import { parseStandaloneOwed } from "../lib/owed.mjs"
 test("standalone outside owe parses", () => {
-  assert.deepEqual(parseStandaloneOwed("owes kush 5"), { owedBy: "Kush", owedAmount: 5 })
-  assert.deepEqual(parseStandaloneOwed("owes 5.50 kush"), { owedBy: "Kush", owedAmount: 5.5 })
-  assert.deepEqual(parseStandaloneOwed("kush owes me 5"), { owedBy: "Kush", owedAmount: 5 })
-  assert.deepEqual(parseStandaloneOwed("Kush owes $12"), { owedBy: "Kush", owedAmount: 12 })
+  assert.deepEqual(parseStandaloneOwed("owes kush 5"), { owedBy: "Kush", owedAmount: 5, reason: null })
+  assert.deepEqual(parseStandaloneOwed("owes 5.50 kush"), { owedBy: "Kush", owedAmount: 5.5, reason: null })
+  assert.deepEqual(parseStandaloneOwed("kush owes me 5 for movie"), { owedBy: "Kush", owedAmount: 5, reason: "movie" })
+  assert.deepEqual(parseStandaloneOwed("Kush owes $12"), { owedBy: "Kush", owedAmount: 12, reason: null })
   assert.equal(parseStandaloneOwed("40 owes 15"), null)
   assert.equal(parseStandaloneOwed("owes kush"), null)
 })

@@ -106,21 +106,23 @@ export function owedByPerson(expenses) {
 /**
  * Standalone outside-owe entry (no charge attached):
  * "owes kush 5" / "owes 5 kush" / "kush owes me 5" / "kush owes 5"
- * -> { owedBy: "Kush", owedAmount: 5 }
+ * with an optional reason: "kush owes me 5 for movie"
+ * -> { owedBy: "Kush", owedAmount: 5, reason: "movie" | null }
  */
 export function parseStandaloneOwed(text) {
   const raw = String(text || "").trim()
   const patterns = [
-    new RegExp(`^owes?\\s+(${NAME})\\s+\\$?(\\d+(?:\\.\\d{1,2})?)$`, "i"),
-    new RegExp(`^owes?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)\\s+(${NAME})$`, "i"),
-    new RegExp(`^(${NAME})\\s+owes?(?:\\s+me)?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)$`, "i"),
+    new RegExp(`^owes?\\s+(${NAME})\\s+\\$?(\\d+(?:\\.\\d{1,2})?)(?:\\s+(?:for\\s+)?(.+))?$`, "i"),
+    new RegExp(`^owes?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)\\s+(${NAME})(?:\\s+(?:for\\s+)?(.+))?$`, "i"),
+    new RegExp(`^(${NAME})\\s+owes?(?:\\s+me)?\\s+\\$?(\\d+(?:\\.\\d{1,2})?)(?:\\s+(?:for\\s+)?(.+))?$`, "i"),
   ]
   for (const [index, pattern] of patterns.entries()) {
     const match = raw.match(pattern)
     if (!match) continue
     const owedBy = cleanName(index === 1 ? match[2] : match[1])
     const owedAmount = round2(Number(index === 1 ? match[1] : match[2]))
-    if (owedBy && owedAmount > 0) return { owedBy, owedAmount }
+    const reason = match[3] ? match[3].trim().replace(/\s+/g, " ") : null
+    if (owedBy && owedAmount > 0) return { owedBy, owedAmount, reason }
   }
   return null
 }

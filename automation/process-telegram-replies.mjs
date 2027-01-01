@@ -263,7 +263,7 @@ async function main() {
         }
         const page = await createManualExpense({
           date: todayString(),
-          merchant: `${standaloneOwed.owedBy} owes you`,
+          merchant: standaloneOwed.reason ? `${standaloneOwed.owedBy} owes you · ${standaloneOwed.reason}` : `${standaloneOwed.owedBy} owes you`,
           amount: 0,
           category: "Other",
           spentFor: "Friends",
@@ -274,7 +274,7 @@ async function main() {
         pagesByMessageId.set(message.message_id, page)
         await sleep(WRITE_DELAY_MS)
         const confirmation = await sendTelegramConfirmation(
-          `🤞 Tracked: ${standaloneOwed.owedBy} owes you $${standaloneOwed.owedAmount.toFixed(2)}. ` +
+          `🤞 Tracked: ${standaloneOwed.owedBy} owes you $${standaloneOwed.owedAmount.toFixed(2)}${standaloneOwed.reason ? ` for ${standaloneOwed.reason}` : ""}. ` +
             `It settles automatically on a matching Venmo payment, or reply settled to this message. Reply 0 to remove.`,
           message.message_id,
         )
