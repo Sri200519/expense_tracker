@@ -7,6 +7,7 @@ import {
   Car,
   Coffee,
   CreditCard,
+  Gift,
   Home,
   MoreHorizontal,
   Package,
@@ -60,6 +61,7 @@ const categoryConfig: Record<string, { icon: typeof Utensils; color: string; bar
   Entertainment: { icon: Tv, color: "bg-purple-500/20 text-purple-400", barColor: "bg-purple-400" },
   Paraphernalia: { icon: Package, color: "bg-slate-500/20 text-slate-400", barColor: "bg-slate-400" },
   Groceries: { icon: ShoppingCart, color: "bg-green-500/20 text-green-400", barColor: "bg-green-400" },
+  Gifts: { icon: Gift, color: "bg-rose-500/20 text-rose-400", barColor: "bg-rose-400" },
   Other: { icon: MoreHorizontal, color: "bg-gray-500/20 text-gray-400", barColor: "bg-gray-400" },
 }
 

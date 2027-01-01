@@ -33,7 +33,7 @@ export function parseManualExpense(text) {
   let category = null
   const [mainPart, categoryPart] = remainder.split("|").map((part) => part.trim())
   if (categoryPart) {
-    const known = ["Food", "Shopping", "School", "Transport", "Entertainment", "Paraphernalia", "Groceries", "Other"]
+    const known = ["Food", "Shopping", "School", "Transport", "Entertainment", "Paraphernalia", "Groceries", "Gifts", "Other"]
     category = known.find((name) => name.toLowerCase() === categoryPart.toLowerCase()) || null
     if (!category) return null
   }

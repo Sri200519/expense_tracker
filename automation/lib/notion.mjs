@@ -128,7 +128,7 @@ export async function ensureExpenseSchema() {
   }
 
   const categoryOptions = existing.Category?.select?.options || []
-  const expectedCategories = ["Food", "Shopping", "School", "Transport", "Entertainment", "Paraphernalia", "Groceries", "Other"]
+  const expectedCategories = ["Food", "Shopping", "School", "Transport", "Entertainment", "Paraphernalia", "Groceries", "Gifts", "Other"]
   const missingCategories = expectedCategories.filter(
     (name) => !categoryOptions.some((option) => option.name === name),
   )

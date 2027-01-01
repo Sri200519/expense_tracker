@@ -6,6 +6,7 @@ const VALID_CATEGORIES = new Set([
   "Entertainment",
   "Paraphernalia",
   "Groceries",
+  "Gifts",
   "Other",
 ])
 
@@ -36,6 +37,7 @@ const MERCHANT_CATEGORY_RULES = [
   { pattern: /\b(coffee|dinner|lunch|breakfast|brunch|restaurant|pizza|burger|sushi|taco)\b/i, category: "Food" },
   { pattern: /\b(uber|lyft|mbta|amtrak)\b/i, category: "Transport" },
   { pattern: /\b(netflix|spotify|hulu|ticketmaster|fandango|cinema|movie theater|steam games)\b/i, category: "Entertainment" },
+  { pattern: /\b(gift|gifts|florist|flowers|1-800-flowers|1800flowers)\b/i, category: "Gifts" },
 ]
 
 function configuredOverrides() {

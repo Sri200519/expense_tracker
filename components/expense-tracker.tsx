@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useCallback, useRef, useEffect } from "react"
-import { Plus, Coffee, ShoppingBag, Car, Utensils, Home, Zap, MoreHorizontal, Trash2, Camera, X, Loader2, Check, Calendar, BarChart3, Receipt, Book, Tv, Package, ShoppingCart } from "lucide-react"
+import { Plus, Coffee, ShoppingBag, Car, Utensils, Home, Zap, MoreHorizontal, Trash2, Camera, X, Loader2, Check, Calendar, BarChart3, Receipt, Book, Tv, Package, ShoppingCart, Gift } from "lucide-react"
 import { cn } from "@/lib/utils"
 import {
   Sheet,
@@ -58,6 +58,7 @@ const categories = [
   { name: "Entertainment", icon: Tv, color: "bg-purple-500/20 text-purple-400" },
   { name: "Paraphernalia", icon: Package, color: "bg-gray-500/20 text-gray-400" },
   { name: "Groceries", icon: ShoppingCart, color: "bg-green-500/20 text-green-400" },
+  { name: "Gifts", icon: Gift, color: "bg-rose-500/20 text-rose-400" },
   { name: "Other", icon: MoreHorizontal, color: "bg-gray-500/20 text-gray-400" },
 ]
 
