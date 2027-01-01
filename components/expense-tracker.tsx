@@ -267,6 +267,7 @@ export function ExpenseTracker() {
   const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
   const [showOwed, setShowOwed] = useState(false)
+  const [settlingId, setSettlingId] = useState<string | null>(null)
   const [filterSearch, setFilterSearch] = useState("")
   const [filterPeople, setFilterPeople] = useState<string[]>([])
   const [filterCategories, setFilterCategories] = useState<string[]>([])
@@ -343,6 +344,27 @@ export function ExpenseTracker() {
     const link = document.createElement("a")
     link.href = url; link.download = "expenses-filtered.csv"; link.click()
     URL.revokeObjectURL(url)
+  }
+
+  const settleOwedInApp = async (id: string) => {
+    setSettlingId(id)
+    try {
+      const res = await fetch("/api/settle-owed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      })
+      const data = await res.json()
+      if (!data.success) throw new Error(data.error || "Failed to settle")
+      setExpenses((prev) =>
+        prev.map((expense) => (expense.id === id ? { ...expense, owedStatus: "Settled" } : expense)),
+      )
+      toast({ title: "Settled", description: "Marked as paid back." })
+    } catch (error: any) {
+      toast({ title: "Failed to settle", description: error.message || "Please try again.", variant: "destructive" })
+    } finally {
+      setSettlingId(null)
+    }
   }
 
   // Quick Add handler - ultra-fast expense entry
@@ -1261,11 +1283,18 @@ export function ExpenseTracker() {
                     </p>
                   </div>
                   <span className="font-bold text-emerald-400">${(expense.owedAmount || 0).toFixed(2)}</span>
+                  <button
+                    onClick={() => settleOwedInApp(expense.id)}
+                    disabled={settlingId === expense.id}
+                    className="shrink-0 rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-bold text-emerald-950 active:scale-95 transition-transform disabled:opacity-50"
+                  >
+                    {settlingId === expense.id ? "…" : "Settle"}
+                  </button>
                 </div>
               ))}
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            Settle in Telegram with “settled kush 5” — or a matching Venmo payment settles it automatically.
+            Tap Settle when paid, settle in Telegram with “settled kush 5”, or a matching Venmo payment settles it automatically.
           </p>
         </SheetContent>
       </Sheet>
