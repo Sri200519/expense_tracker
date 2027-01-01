@@ -266,6 +266,7 @@ export function ExpenseTracker() {
 
   const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
+  const [showOwed, setShowOwed] = useState(false)
   const [filterSearch, setFilterSearch] = useState("")
   const [filterPeople, setFilterPeople] = useState<string[]>([])
   const [filterCategories, setFilterCategories] = useState<string[]>([])
@@ -663,7 +664,7 @@ export function ExpenseTracker() {
                     <p className="mt-1 text-2xl font-extrabold text-foreground">${(anviEntry?.spent || 0).toFixed(0)}</p>
                     <p className="text-xs text-muted-foreground">{anviEntry?.count || 0} charges this month</p>
                   </button>
-                  <button onClick={() => setActiveTab("insights")} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
+                  <button onClick={() => setShowOwed(true)} className="rounded-3xl border border-border bg-card p-4 text-left active:scale-[0.98] transition-transform">
                     <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">🤞 Owed to you</p>
                     <p className="mt-1 text-2xl font-extrabold text-emerald-400">${budget.owed.total.toFixed(0)}</p>
                     <p className="text-xs text-muted-foreground">
@@ -1222,6 +1223,52 @@ export function ExpenseTracker() {
           </button>
         </div>
       </div>
+
+
+      {/* Who owes you */}
+      <Sheet open={showOwed} onOpenChange={setShowOwed}>
+        <SheetContent side="bottom" className="rounded-t-3xl px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-6 max-h-[92dvh] overflow-y-auto overscroll-contain">
+          <div className="w-12 h-1 bg-muted rounded-full mx-auto mb-4" />
+          <SheetHeader className="p-0 mb-5">
+            <SheetTitle className="text-xl">🤞 Who owes you</SheetTitle>
+            <SheetDescription>
+              {budget.owed.count > 0
+                ? `$${budget.owed.total.toFixed(2)} outstanding across ${budget.owed.count} ${budget.owed.count === 1 ? "entry" : "entries"}`
+                : "Nobody owes you anything right now."}
+            </SheetDescription>
+          </SheetHeader>
+          {budget.owedByPerson.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              {budget.owedByPerson.map((person) => (
+                <span key={person.name} className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-emerald-300">
+                  {person.name}: ${person.total.toFixed(2)}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="space-y-2">
+            {expenses
+              .filter((expense) => expense.owedStatus === "Outstanding" && (expense.owedAmount || 0) > 0)
+              .map((expense) => (
+                <div key={expense.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-sm font-extrabold text-emerald-300">
+                    {(expense.owedBy || "?").charAt(0)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="truncate font-medium text-foreground">{expense.owedBy || "Friends"}</p>
+                    <p className="truncate text-[13px] text-muted-foreground">
+                      {expense.merchant} · {formatDate(expense.date)}
+                    </p>
+                  </div>
+                  <span className="font-bold text-emerald-400">${(expense.owedAmount || 0).toFixed(2)}</span>
+                </div>
+              ))}
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground">
+            Settle in Telegram with “settled kush 5” — or a matching Venmo payment settles it automatically.
+          </p>
+        </SheetContent>
+      </Sheet>
 
       {/* Confirmation Bottom Sheet */}
       <Sheet open={showConfirmSheet} onOpenChange={setShowConfirmSheet}>
