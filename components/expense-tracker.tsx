@@ -605,7 +605,7 @@ export function ExpenseTracker() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Main Content */}
-      <div className="flex-1 pb-28">
+      <div className="flex-1 pb-24">
         {activeTab !== "insights" ? (
           <div className="px-4 safe-area-pt max-w-md mx-auto w-full">
             <header className="mb-4">
@@ -778,12 +778,12 @@ export function ExpenseTracker() {
               <div className="flex gap-3 mb-6">
                 <button
                   onClick={() => setShowForm(true)}
-                  className="flex-1 bg-primary text-primary-foreground rounded-2xl py-4 px-4 flex items-center justify-center gap-2 text-base font-medium active:scale-[0.98] transition-transform"
+                  className="flex-1 bg-primary text-primary-foreground rounded-2xl py-3 px-4 flex items-center justify-center gap-2 text-[15px] font-semibold active:scale-[0.98] transition-transform"
                 >
                   <Plus className="w-5 h-5" />
                   Add Expense
                 </button>
-                <label className="flex-1 bg-card border border-border text-foreground rounded-2xl py-4 px-4 flex items-center justify-center gap-2 text-base font-medium active:scale-[0.98] transition-transform cursor-pointer">
+                <label className="flex-1 bg-card border border-border text-foreground rounded-2xl py-3 px-4 flex items-center justify-center gap-2 text-[15px] font-semibold active:scale-[0.98] transition-transform cursor-pointer">
                   <Camera className="w-5 h-5" />
                   Scan Receipt
                   <input
@@ -979,6 +979,10 @@ export function ExpenseTracker() {
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Person</p>
                       <div className="flex flex-wrap gap-2">
+                        <button onClick={() => setFilterPeople([])}
+                          className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPeople.length === 0 ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
+                          All
+                        </button>
                         {[...SPENT_FOR_OPTIONS.map((o) => ({ value: o.value, label: `${o.emoji} ${o.value}` })), { value: "Untagged", label: "Untagged" }].map((option) => (
                           <button key={option.value} onClick={() => toggleFilter(filterPeople, setFilterPeople, option.value)}
                             className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPeople.includes(option.value) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
@@ -990,6 +994,10 @@ export function ExpenseTracker() {
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Categories</p>
                       <div className="flex flex-wrap gap-2">
+                        <button onClick={() => setFilterCategories([])}
+                          className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterCategories.length === 0 ? "bg-emerald-500 text-emerald-950" : "bg-secondary text-muted-foreground")}>
+                          All
+                        </button>
                         {categories.map((cat) => (
                           <button key={cat.name} onClick={() => toggleFilter(filterCategories, setFilterCategories, cat.name)}
                             className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterCategories.includes(cat.name) ? "bg-emerald-500 text-emerald-950" : "bg-secondary text-muted-foreground")}>
@@ -1001,6 +1009,10 @@ export function ExpenseTracker() {
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Payment</p>
                       <div className="flex flex-wrap gap-2">
+                        <button onClick={() => setFilterPayments([])}
+                          className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPayments.length === 0 ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
+                          All
+                        </button>
                         {availablePayments.map((method) => (
                           <button key={method} onClick={() => toggleFilter(filterPayments, setFilterPayments, method)}
                             className={cn("rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform", filterPayments.includes(method) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
@@ -1012,6 +1024,10 @@ export function ExpenseTracker() {
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-2">Month range</p>
                       <div className="flex items-center gap-2">
+                        <button onClick={() => { setFilterFromMonth(""); setFilterToMonth("") }}
+                          className={cn("shrink-0 rounded-full px-3 py-2 text-xs font-semibold active:scale-95 transition-transform", !filterFromMonth && !filterToMonth ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
+                          All
+                        </button>
                         <select value={filterFromMonth} onChange={(e) => setFilterFromMonth(e.target.value)}
                           className="flex-1 min-w-0 bg-secondary text-foreground rounded-xl py-2.5 px-3 appearance-none">
                           <option value="">From…</option>

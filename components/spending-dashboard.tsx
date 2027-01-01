@@ -183,7 +183,7 @@ export function SpendingDashboard({ expenses, tracking = [] }: SpendingDashboard
   const getCategoryInfo = (categoryName: string) => categoryConfig[categoryName] || categoryConfig.Other
 
   return (
-    <div className="min-h-dvh bg-background px-4 pb-28 safe-area-pt max-w-md mx-auto w-full">
+    <div className="min-h-dvh bg-background px-4 pb-24 safe-area-pt max-w-md mx-auto w-full">
       <header className="mb-4">
         <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
           {now.toLocaleDateString("en-US", { month: "long" })} · Insights
